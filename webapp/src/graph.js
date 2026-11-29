@@ -1,4 +1,4 @@
-export const colors = {장비:'#d69a38',공정:'#3b9d86',재료:'#a678c8',OLED:'#4d8ac4',BP:'#df7769',구동:'#6c9a52',센서:'#28a6b5','기타·미분류':'#929eac'};
+export const colors = {장비:'#d69a38',공정:'#3b9d86',재료:'#a678c8','표시·발광 기술':'#4d8ac4',광학:'#8f84cc','패키징·모듈':'#b48b60',BP:'#df7769',구동:'#6c9a52',센서:'#28a6b5','기타·미분류':'#929eac'};
 export const primary = a => a.tags[0]?.cat || '기타·미분류';
 export function layout(articles, edges) {
   const nodes = articles.map((a,i)=>({...a,x:500+Math.cos(i*2.399)*Math.sqrt(i+1)*47,y:405+Math.sin(i*2.399)*Math.sqrt(i+1)*47,vx:0,vy:0}));
@@ -17,7 +17,7 @@ export function layout(articles, edges) {
   const xs=nodes.map(n=>n.x),ys=nodes.map(n=>n.y),minX=Math.min(...xs),minY=Math.min(...ys),dx=Math.max(...xs)-minX,dy=Math.max(...ys)-minY;
   return nodes.map(n=>({...n,x:dx?95+(n.x-minX)/dx*780:500,y:dy?130+(n.y-minY)/dy*550:410}));
 }
-export function filterArticles(articles,{query='',date='',category='',group=''}={}) {
+export function filterArticles(articles,{query='',date='',months=null,category='',group=''}={}) {
   const q=query.trim().toLowerCase();
-  return articles.filter(a=>(!q||(a.title+' '+a.text).toLowerCase().includes(q))&&(!date||a.date===date)&&(!category||(category==='기타·미분류'?!a.tags.length:a.tags.some(t=>t.cat===category&&(!group||t.group===group)))));
+  return articles.filter(a=>(!q||(a.title+' '+a.text).toLowerCase().includes(q))&&(!date||a.date===date)&&(months===null||months.includes(a.date.slice(0,7)))&&(!category||(category==='기타·미분류'?!a.tags.length:a.tags.some(t=>t.cat===category&&(!group||t.group===group)))));
 }

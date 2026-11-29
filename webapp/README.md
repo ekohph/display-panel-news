@@ -1,62 +1,41 @@
-# Panel Atlas · React 웹앱
+# News Explorer · React + FastAPI
 
-뉴스 지도 초안과 같은 UI를 React + Vite로 구현했습니다. 기존 `app/`의 Streamlit 챗봇과 독립적이며, API 키나 별도 백엔드 없이 정적 파일로 실행됩니다.
+전체 뉴스 summary를 기술 키워드 또는 조직 기준으로 탐색하는 웹앱입니다. 상단 분류, 월별 체크박스, 검색, 점/선의 기사 카드와 상세를 제공합니다.
 
-## 로컬 실행
+- [현재 구현과 모체 앱 통합 인수인계](./INTEGRATION_HANDOFF.md)
+- [FastAPI 설치·실행 안내](./backend/README.md)
 
-Node.js 22.12 이상에서 저장소 루트 기준:
+## 실행
 
-```sh
+Node.js 22.12 이상, Python 3.10 이상. 저장소 루트 기준 PowerShell:
+
+```powershell
 cd webapp
 npm ci
-npm run dev
+npm run build
+python -m venv .venv
+./.venv/Scripts/python.exe -m pip install -r backend/requirements-dev.txt
+./.venv/Scripts/python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8001
 ```
 
-터미널에 표시되는 localhost 주소를 엽니다. 검색, 날짜, 상위 분류·하위 그룹, 기술 키워드/기업 전환, 묶음 카드와 하단 기사 읽기, 원문 링크, 지도 확대·이동을 지원합니다. 필터는 탐색 기준을 전환해도 유지됩니다. 센서 분류 아래에는 터치·입력, 광·이미지 센서, 생체인식, 압력·근접 센서가 있습니다.
+화면: http://127.0.0.1:8001/news-explorer/ · API 문서: http://127.0.0.1:8001/docs
 
-## 새 Markdown 반영 / 인덱싱
+개발 시 API를 실행한 상태에서 다른 터미널의 webapp/에서 `npm run dev`를 실행합니다. Vite(5173)가 API를 8001로 프록시합니다. Linux/macOS에서는 `.venv/bin/python`을 사용합니다.
 
-canonical source는 `../summaries/`입니다. 별도로 Markdown을 복사할 필요가 없습니다.
+## 데이터 갱신
 
-```sh
-git pull --ff-only
-npm run index
-```
+`../summaries/`의 Markdown이 원본이며 `atlas.config.json`의 `month`는 `all`입니다. 현재 56개 파일, 247개 기사 섹션(2026-05-24~2026-11-25)을 읽습니다. 일반 URL과 Markdown 링크를 모두 지원합니다.
 
-`atlas.config.json`의 `month` 기본값은 `2026-11`입니다. 11월 파일 추가·수정·삭제를 반영해 `src/generated/atlas.json` 전체를 다시 만듭니다. 개발 서버 실행 중에도 `npm run index`를 다시 실행하면 Vite가 변경된 JSON을 반영합니다. `npm run dev`와 `npm run build`는 시작 전에 인덱스를 자동 생성합니다.
+`npm run index`로 `src/generated/atlas.json`을 다시 생성합니다. dev/build도 인덱싱을 선행합니다. FastAPI는 JSON을 읽고 React는 API 응답을 표시합니다. API 재시작은 필요 없지만 열린 화면은 새로고침해야 갱신됩니다.
 
-다른 달은 `month`를 `2026-12`처럼 변경합니다. 전체 아카이브를 확인할 준비가 되면 `all`로 변경할 수 있습니다. 기본값은 11월로 유지하며 다른 달의 문서 형식과 분류 품질은 별도 검토가 필요합니다.
+날짜는 브리핑일이고 집계는 기사 섹션 단위입니다. 모든 원문 기사의 완전한 중복 제거는 아닙니다. 조직·기술은 규칙 기반 추출이며 선은 같은 기사에 함께 나온 관계입니다. 의미 유사도나 기업 거래를 뜻하지 않습니다. Chroma/DuckDB는 아직 연결하지 않았습니다.
 
-GitHub Actions `Build Panel Atlas`는 summaries 또는 webapp 변경 시 테스트·재인덱싱·빌드를 수행하고 `panel-atlas-dist` 아티팩트를 만듭니다. 이 워크플로는 **배포를 수행하지 않습니다**. 현재 개인용 Sites URL은 별도 저장소/배포이므로 여기의 push만으로 갱신되지 않습니다. GitHub Pages 등의 호스팅을 연결할 때 빌드 결과를 배포 단계에 전달하면 됩니다.
+## 검증과 배포
 
-## 빌드 및 검증
-
-```sh
+```powershell
 npm test
 npm run build
-npm run preview
+./.venv/Scripts/python.exe -m unittest backend.test_api
 ```
 
-`dist/`를 정적 호스팅에 올립니다. Vite의 상대 asset 경로를 사용하므로 서브디렉터리 호스팅도 가능합니다. 빌드된 `index.html`은 HTTP 서버로 열어야 합니다. 의존성은 package-lock.json으로 고정합니다.
-
-## 코드 구조
-
-- `src/App.jsx`: React 상태, 필터, 지도, 기사 상세 컴포넌트
-- `src/graph.js`: 그래프 배치, 기사 필터
-- `src/grouping.js`: 기술 키워드·기업 별칭 사전, 기사 묶음, 공통 기사 연결
-- `src/style.css`: 기존 사이트의 반응형 스타일
-- `scripts/build-data.mjs`: Markdown 파싱, 기술 분류, TF-IDF, 연결 생성
-- `atlas.config.json`: 대상 월, 원본 경로 설정
-- `test/index.test.mjs`: 실제 11월 자료 및 추가·수정·삭제 회귀 검증
-
-## 데이터 해석과 한계
-
-날짜는 원문 발행일이 아닌 브리핑일입니다. 상위 분류/하위 그룹을 규칙 기반으로 다중 부여하고 나머지는 기타·미분류로 보존합니다. 문맥에 따라 오분류할 수 있습니다. 제목과 첫 출처로 만든 ID는 앞에 새 기사가 삽입되어도 유지됩니다.
-
-지도 점은 기술 키워드 또는 기업이며, 별칭은 같은 점으로 합칩니다. 점의 숫자는 현재 필터 내 중복 제외 기사 수입니다. 여러 점에 속한 기사를 전체 기사 수에서는 한 번만 집계합니다. 선은 같은 기사에서 함께 언급된 관계이고 굵기는 공통 기사 수입니다. 기업 간 거래·협력 관계를 의미하지 않습니다. 추출되지 않은 항목은 미분류 묶음에 남깁니다. 현재 사전은 11월 브리핑을 기준으로 정리한 초안입니다.
-
-점은 radial gradient로 배경에 번지는 모양으로 표현합니다. 최초 로딩과 필터/탐색 기준 변경 시 다시 배치하며, 움직임 옵션은 브라우저에 저장합니다. 기본값은 기기의 동작 줄이기 설정을 따릅니다. 기사 선택으로는 배치를 다시 계산하지 않습니다.
-
-인덱스에 남아 있는 TF-IDF 기반 기사 간 점수는 이전 기사 지도용이며 현재 묶음 지도에서는 사용하지 않습니다. 현재 전체 재계산과 브라우저 배치는 O(N²)이므로 큰 아카이브에서는 근접 이웃 인덱스·서버에서 계산한 좌표로 확장해야 합니다.
-
-기사 원문 링크를 제공하며 GitHub 브리핑 링크는 웹앱에 표시하지 않습니다. `github.com/ekohph` 계정 링크는 인덱싱 시 제외합니다. 원본 Markdown은 수정하지 않으며 인덱스와 빌드 파일은 생성물이므로 커밋하지 않습니다.
+Node 11개, API 3개 테스트가 있습니다. GitHub Actions는 테스트·빌드 후 dist를 아티팩트로 보관하며 서비스 배포는 하지 않습니다. 서버 배포에는 Python 코드와 생성 인덱스도 필요합니다. dist, generated JSON, .venv, node_modules는 Git에 포함하지 않습니다. 기존 Sites 사이트와 Streamlit 앱은 별도입니다.

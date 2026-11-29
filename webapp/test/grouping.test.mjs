@@ -33,9 +33,33 @@ test('co-occurrence edges count shared articles and preserve unclassified articl
  const b={...a,id:'b',title:'연구기관 발표'};
  const grouped=groupArticles([a,b],'company');
  assert.equal(grouped.edges.length,1);assert.equal(grouped.edges[0].count,1);assert.deepEqual(grouped.edges[0].articleIds,['a']);
- assert(grouped.nodes.some(n=>n.title==='기업 미분류'&&n.count===1));
+ assert(grouped.nodes.some(n=>n.title==='조직 미분류'&&n.count===1));
  assert.deepEqual(groupArticles([],'technology'),{nodes:[],edges:[]});
  assert.equal(entitiesFor({...a,title:'Delayed fluorescence'},'technology').some(n=>n.title==='ALD'),false);
+});
+
+test('November organization coverage includes ASUS, patent owners and research organizations',()=>{
+ const {articles}=buildAtlas({month:'2026-11'});
+ const grouped=groupArticles(articles,'company');
+ for(const name of ['ASUS','Universal Display Corporation','오사카대학교','JST','삼성벤처투자','시그마인텔','라이엇 게임즈','PGL'])assert(grouped.nodes.some(n=>n.title===name),name);
+ const asus=grouped.nodes.find(n=>n.title==='ASUS');assert.equal(asus.count,2);
+ const osaka=grouped.nodes.find(n=>n.title==='오사카대학교');assert.equal(osaka.kind,'대학');
+ const edge=grouped.edges.find(e=>[e.a,e.b].includes(osaka.id)&&[e.a,e.b].includes('company:JST'));
+ assert(edge?.articles.length);assert(edge.evidence.some(e=>(e.a+e.b).includes('오사카대')));
+});
+
+test('display, optics and packaging categories cover the missing November topics',()=>{
+ const {articles,taxonomy}=buildAtlas({month:'2026-11'});
+ for(const category of ['표시·발광 기술','광학','패키징·모듈'])assert(taxonomy[category]);
+ assert(!taxonomy.OLED);
+ const touch=articles.find(a=>a.title.includes('Waveshare'));
+ assert(!touch.tags.some(t=>t.cat==='표시·발광 기술'&&t.group==='OLED'));
+ assert(touch.tags.some(t=>t.cat==='표시·발광 기술'&&t.group==='MiniLED·LCD'));
+ const mercedes=articles.find(a=>a.title.includes('Mercedes-Benz'));
+ assert(mercedes.tags.some(t=>t.cat==='광학'&&t.group==='홀로그래피·투사'));
+ const lens=articles.find(a=>a.title.includes('Lens Technology'));
+ assert(lens.tags.some(t=>t.cat==='패키징·모듈'));
+ assert(entitiesFor(lens,'technology',{category:'패키징·모듈',group:'유리기판·TGV'}).some(n=>n.title==='TGV'));
 });
 
 test('touch articles and their keywords are discoverable under sensors',()=>{

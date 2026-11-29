@@ -6,6 +6,16 @@ import path from 'node:path';
 import {buildAtlas} from '../scripts/build-data.mjs';
 import {filterArticles,layout} from '../src/graph.js';
 
+test('all archive includes legacy bare URLs and every summary date',()=>{
+ const data=buildAtlas({month:'all'});
+ const dates=new Set(data.articles.map(a=>a.date));
+ for(const file of data.files)assert(dates.has(path.basename(file,'.md')),`Missing summary: ${file}`);
+ const early=data.articles.find(a=>a.date==='2026-05-24'&&a.title==='LGD');
+ assert(early.links.some(l=>l.url.startsWith('https://it.chosun.com/')));
+ assert.equal(new Set(data.articles.map(a=>a.id)).size,data.articles.length);
+ for(const article of data.articles)for(const link of article.links)assert(!link.url.startsWith('https://github.com/ekohph'));
+});
+
 test('November archive includes headline-less sections and valid connections',()=>{
  const data=buildAtlas({month:'2026-11'});
  assert(data.files.length>0);
@@ -40,6 +50,14 @@ test('reindex picks up additions, edits, deletions and month scope; IDs survive 
   for(const file of [first,second,other])if(fs.existsSync(file))fs.unlinkSync(file);
   fs.rmdirSync(sub);fs.rmdirSync(dir);
  }
+});
+
+test('month selection includes unions, all dates and no dates',()=>{
+ const articles=[{date:'2026-10-01',title:'OLED',text:'',tags:[]},{date:'2026-11-25',title:'OLED',text:'',tags:[]},{date:'2026-09-01',title:'LCD',text:'',tags:[]}];
+ assert.equal(filterArticles(articles).length,3);
+ assert.equal(filterArticles(articles,{months:[]}).length,0);
+ assert.equal(filterArticles(articles,{months:['2026-10','2026-11']}).length,2);
+ assert.equal(filterArticles(articles,{months:['2026-09'],query:'OLED'}).length,0);
 });
 
 test('combined filters and singleton/empty graph remain usable',()=>{

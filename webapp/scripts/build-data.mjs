@@ -13,7 +13,9 @@ const taxonomy = {
  '장비': {'증착·성막':'증착원|증착기|evaporat|sputter|CVD|ALD','패터닝·가공':'잉크젯|inkjet|IJP|노광|식각|레이저','조립·봉지':'본딩|라미네|봉지 장비','검사·측정':'검사|검출|결함|VerdictAD','설비·투자':'장비 투자|장비 반입|생산설비|설비 역량|CAPEX'},
  '공정': {'성막':'증착|스퍼터|CVD|ALD|용액 공정','패터닝':'잉크젯|inkjet|IJP|FMM|식각|노광|TGV','열·레이저 처리':'어닐링|annealing|ELA|LLO','봉지·접합':'봉지|접합|본딩|TFE'},
  '재료': {'발광 소재·방식':'TADF|인광|형광|Hyperfluorescence|발광체','소재 계열':'양자점|Quantum Dot|페로브스카이트|Perovskite|산화물|IGZO|IGO 채널|소재 특허','OLED 기능성 소재':'도펀트|dopant|host|HTL|ETL|OLED 소재|PDL','전극·절연·봉지 소재':'전극|절연막|봉지재|배리어'},
- 'OLED': {'소자 구조':'탠덤|tandem|RGBB|소자 구조','색 구현':'WOLED|QD-OLED|백색 OLED|색변환','형태':'폴더블|롤러블|플렉시블|투명|초박형|foldable','성능·열화':'EQE|수명|휘도|효율|번인|색순도|Hz'},
+ '표시·발광 기술': {'OLED':'OLED|AMOLED|WOLED|유기발광','MicroLED':'MicroLED|Micro-LED','MiniLED·LCD':'MiniLED|Mini-LED|LCD|IPS','소자 구조':'탠덤|tandem|RGBB','색 구현':'WOLED|QD-OLED|백색 OLED|색변환','형태':'폴더블|롤러블|플렉시블|투명|초박형|foldable','성능·열화':'EQE|수명|휘도|효율|번인|색순도'},
+ '광학': {'광추출·효율':'광추출|outcoupling|마이크로렌즈','편광·반사':'편광|polarizer|반사율|반사 방지','색변환·필터':'색변환|컬러필터|color conversion|color filter','홀로그래피·투사':'HOE|홀로그래픽|홀로그래피|프로젝터|holograph'},
+ '패키징·모듈': {'유리기판·TGV':'유리기판|glass packaging|TGV|glass substrate','봉지·배리어':'봉지|encapsulation|TFE|배리어','접합·모듈 통합':'접합|본딩|라미네|모듈|bonding'},
  'BP': {'TFT 기술':'LTPO|LTPS|IGZO|TFT|백플레인','소자 구조':'MFMIS|게이트|강유전체','전기적 특성':'문턱전압|이동도|누설|메모리 윈도|소자 전도도','기판':'PI 기판|실리콘 기판|CMOS|유연 TFT'},
  '구동': {'회로·IC':'DDIC|TCON|화소 회로|인버터|논리 회로','보상':'보상|compensation','구동 방식':'선택 구동|전류 구동|전압 구동|PWM|PAM|서브픽셀 전환','동작·화질':'주사율|Hz|플리커|저전력|Mura'},
  '센서': {'터치·입력':'터치|touch|스타일러스|stylus|펜 입력','광·이미지 센서':'광센서|이미지 센서|조도 센서|NIR 센서|photodetector|image sensor|ambient light sensor','생체인식':'지문|생체인식|fingerprint|biometric','압력·근접 센서':'압력 센서|근접 센서|pressure sensor|proximity sensor'}
@@ -26,7 +28,10 @@ for(const file of files) {
  for(let i=0;i<headings.length;i++) {
   const h=headings[i]; const body=raw.slice(h.index+h[0].length,headings[i+1]?.index??raw.length).split('\n---')[0].split('\n카테고리:')[0].trim();
   if(h[1]==='##' && (headings[i+1]?.[1]==='###'||/핵심 요약|논문 해석/.test(h[2])))continue;
-  const originalLinks=[...body.matchAll(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g)].map(m=>({label:m[1],url:m[2]}));
+  const originalLinks=[...body.matchAll(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>\])]+)/g)].map(m=>{
+    const url=(m[2]||m[3]).replace(/[.,;]+$/,'');
+    return {label:m[1]||new URL(url).hostname,url};
+  }).filter((link,index,links)=>links.findIndex(other=>other.url===link.url)===index);
   if(!originalLinks.length)continue;
   const links=originalLinks.filter(link=>{
     const url=new URL(link.url);
@@ -38,10 +43,14 @@ for(const file of files) {
   if(date==='2026-11-22' && title==='기술 논문 / 연구 동향')title='백색 OLED: 청색 형광·황색 인광의 효율 연구';
   const search=title+' '+text; const tags=[];
   const match=(re,s)=>new RegExp(re.split('|').map(term=>/^[A-Za-z-]+$/.test(term)?'(?<![A-Za-z])'+term+'(?![A-Za-z])':term).join('|'),'i').test(s);
-  for(const [cat,groups] of Object.entries(taxonomy))for(const [group,re] of Object.entries(groups))if(match(re,search))tags.push({cat,group});
+  for(const [cat,groups] of Object.entries(taxonomy))for(const [group,re] of Object.entries(groups)) {
+    // Generic efficiency/lifetime terms alone do not establish display technology.
+    if(cat==='표시·발광 기술'&&!/OLED|AMOLED|Micro.?LED|Mini.?LED|LCD|IPS|디스플레이|발광/i.test(search))continue;
+    if(match(re,search))tags.push({cat,group});
+  }
   tags.sort((a,b)=>Number(match(taxonomy[b.cat][b.group],title))-Number(match(taxonomy[a.cat][a.group],title)));
   const id=date+'-'+createHash('sha256').update(title+'\n'+originalLinks[0].url).digest('hex').slice(0,12);
-  articles.push({id,date,title,text,links,tags});
+  articles.push({id,date,title,text,links,tags,sourceLabels:originalLinks.map(l=>l.label)});
  }
 }
 // TF-IDF word features; taxonomy overlap is explicit and inspectable, not an embedding.
