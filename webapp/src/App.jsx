@@ -4,8 +4,39 @@ import {colors,primary,layout,filterArticles} from './graph.js';
 
 function Graph({nodes,edges,selected,onSelect}) {
   const [zoom,setZoom]=useState(1),[pan,setPan]=useState({x:0,y:0});
+  const [progress,setProgress]=useState(()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches?1:0);
+  const [animationRun,setAnimationRun]=useState(0);
+  const frame=useRef(null);
+  const settle=()=>{cancelAnimationFrame(frame.current);setProgress(1)};
+  useEffect(()=>{
+    const preference=window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onPreference=()=>{if(preference.matches)settle()};
+    preference.addEventListener('change',onPreference);
+    if(preference.matches)setProgress(1);
+    else {
+      setProgress(0);
+      let start;
+      const tick=now=>{
+        start??=now;
+        const next=Math.min(1,(now-start)/1500);
+        setProgress(next);
+        if(next<1)frame.current=requestAnimationFrame(tick);
+      };
+      frame.current=requestAnimationFrame(tick);
+    }
+    return()=>{cancelAnimationFrame(frame.current);preference.removeEventListener('change',onPreference)};
+  },[animationRun]);
   const svg=useRef(null),drag=useRef(null);
-  const byId=new Map(nodes.map(n=>[n.id,n]));
+  // Animate the coordinates themselves so every edge stays attached to its dots.
+  const animatedNodes=nodes.map(n=>{
+    const seed=[...n.id].reduce((sum,char)=>sum+char.charCodeAt(0),0);
+    const delay=(seed%7)*.018;
+    const t=Math.max(0,Math.min(1,(progress-delay)/(1-delay)));
+    const u=t-1,ease=1+2.1*u*u*u+1.1*u*u;
+    const startX=500+(n.x-500)*.28,startY=410+(n.y-410)*.28;
+    return {...n,x:startX+(n.x-startX)*ease,y:startY+(n.y-startY)*ease};
+  });
+  const byId=new Map(animatedNodes.map(n=>[n.id,n]));
   const neighbors=new Set(edges.filter(e=>e.a===selected||e.b===selected).flatMap(e=>[e.a,e.b]));
   const scale=f=>setZoom(z=>Math.max(.5,Math.min(3,z*f)));
   useEffect(()=>{
@@ -14,20 +45,20 @@ function Graph({nodes,edges,selected,onSelect}) {
     el.addEventListener('wheel',wheel,{passive:false});
     return()=>el.removeEventListener('wheel',wheel);
   },[]);
-  return <div id="map">
+  return <div id="map" onPointerDownCapture={settle} onFocusCapture={settle}>
     <svg ref={svg} id="graph" viewBox="0 0 1000 820" role="group" aria-label="기술 관련 뉴스 연결 지도"
       onPointerDown={e=>{if(e.target.closest('.node'))return;const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.current.getScreenCTM().inverse());drag.current={...p.toJSON(),px:pan.x,py:pan.y};e.currentTarget.setPointerCapture(e.pointerId)}}
       onPointerMove={e=>{if(!drag.current)return;const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.current.getScreenCTM().inverse());setPan({x:drag.current.px+p.x-drag.current.x,y:drag.current.py+p.y-drag.current.y})}}
       onPointerUp={()=>drag.current=null} onPointerCancel={()=>drag.current=null}>
       <g transform={`translate(${500*(1-zoom)+pan.x},${410*(1-zoom)+pan.y}) scale(${zoom})`}>
         {edges.map(e=><line key={e.a+e.b} className={`edge ${e.a===selected||e.b===selected?'highlight':''}`} x1={byId.get(e.a).x} y1={byId.get(e.a).y} x2={byId.get(e.b).x} y2={byId.get(e.b).y} strokeWidth={1+e.score*3}/>)}
-        {nodes.map(n=><g key={n.id} className={`node ${n.id===selected?'selected':''} ${selected&&!neighbors.has(n.id)&&n.id!==selected?'dim':''}`} transform={`translate(${n.x},${n.y})`} role="button" tabIndex={0} aria-label={n.title} aria-pressed={n.id===selected} onClick={()=>onSelect(n.id)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();onSelect(n.id)}}}>
+        {animatedNodes.map(n=><g key={n.id} className={`node ${n.id===selected?'selected':''} ${selected&&!neighbors.has(n.id)&&n.id!==selected?'dim':''}`} transform={`translate(${n.x},${n.y})`} role="button" tabIndex={0} aria-label={n.title} aria-pressed={n.id===selected} onClick={()=>onSelect(n.id)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();onSelect(n.id)}}}>
           <title>{n.title}</title><circle r={n.id===selected?14:9} fill={colors[primary(n)]}/><text x="15" y="5">{n.title.split(/[:：]/)[0].slice(0,17)}</text>
         </g>)}
       </g>
     </svg>
     <div className="map-caption"><span className="live-mark"/> 가까운 기술, 이어지는 뉴스<p>점을 선택하면 기사와 연결 이유를 볼 수 있습니다.</p></div>
-    <div className="zoom"><button aria-label="확대" onClick={()=>scale(1.2)}>＋</button><button aria-label="축소" onClick={()=>scale(1/1.2)}>−</button><button onClick={()=>{setZoom(1);setPan({x:0,y:0})}}>전체 보기</button></div>
+    <div className="zoom"><button onClick={()=>{setZoom(1);setPan({x:0,y:0});setAnimationRun(n=>n+1)}}>다시 펼치기</button><button aria-label="확대" onClick={()=>scale(1.2)}>＋</button><button aria-label="축소" onClick={()=>scale(1/1.2)}>−</button><button onClick={()=>{setZoom(1);setPan({x:0,y:0})}}>전체 보기</button></div>
   </div>;
 }
 
