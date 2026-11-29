@@ -1,8 +1,9 @@
 import {useMemo,useRef,useState,useEffect,useLayoutEffect} from 'react';
 import data from './generated/atlas.json';
 import {colors,primary,layout,filterArticles} from './graph.js';
+import {groupArticles} from './grouping.js';
 
-function Graph({nodes,edges,selected,onSelect,hidden,resetKey}) {
+function Graph({nodes,edges,selected,onSelect,onArticle,onShowAll,hidden,resetKey}) {
   const [zoom,setZoom]=useState(1),[pan,setPan]=useState({x:0,y:0});
   const [motion,setMotion]=useState(()=>{
     let saved;try{saved=localStorage.getItem('panel-atlas-motion')}catch{}
@@ -84,22 +85,22 @@ function Graph({nodes,edges,selected,onSelect,hidden,resetKey}) {
       onPointerDown={e=>{if(e.target.closest('.node'))return;const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.current.getScreenCTM().inverse());drag.current={...p.toJSON(),px:pan.x,py:pan.y};e.currentTarget.setPointerCapture(e.pointerId)}}
       onPointerMove={e=>{if(!drag.current)return;const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.current.getScreenCTM().inverse());setPan({x:drag.current.px+p.x-drag.current.x,y:drag.current.py+p.y-drag.current.y})}}
       onPointerUp={()=>drag.current=null} onPointerCancel={()=>drag.current=null}>
+      <defs>{Object.values(colors).map(color=><radialGradient key={color} id={`node-glow-${color.slice(1)}`}><stop offset="0%" stopColor={color} stopOpacity=".98"/><stop offset="22%" stopColor={color} stopOpacity=".82"/><stop offset="48%" stopColor={color} stopOpacity=".4"/><stop offset="75%" stopColor={color} stopOpacity=".1"/><stop offset="100%" stopColor={color} stopOpacity="0"/></radialGradient>)}</defs>
       <g transform={`translate(${500*(1-zoom)+pan.x},${410*(1-zoom)+pan.y}) scale(${zoom})`}>
-        {edges.map(e=><line key={e.a+e.b} className={`edge ${e.a===selected||e.b===selected?'highlight':''}`} x1={byId.get(e.a).x} y1={byId.get(e.a).y} x2={byId.get(e.b).x} y2={byId.get(e.b).y} strokeWidth={1+e.score*3}/>)}
+        {edges.map(e=><line key={e.a+e.b} className={`edge ${e.a===selected||e.b===selected?'highlight':''}`} x1={byId.get(e.a).x} y1={byId.get(e.a).y} x2={byId.get(e.b).x} y2={byId.get(e.b).y} strokeWidth={1+Math.min(4,e.count)*.6}><title>{byId.get(e.a).title} · {byId.get(e.b).title}: 공통 기사 {e.count}건</title></line>)}
         {animatedNodes.map(n=><g key={n.id} className={`node ${n.id===selected?'selected':''} ${progress===1&&selected&&!neighbors.has(n.id)&&n.id!==selected?'dim':''}`} transform={`translate(${n.x},${n.y})`} role="button" tabIndex={0} aria-label={n.title} aria-pressed={n.id===selected} aria-haspopup="dialog" aria-expanded={popup?.id===n.id} onClick={e=>selectNode(n,e)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectNode(n,e)}}}>
-          <title>{n.title}</title><circle r={n.id===selected?14:9} fill={colors[primary(n)]}/><text x="15" y="5">{n.title.split(/[:：]/)[0].slice(0,17)}</text>
+          <title>{n.title} · {n.count}건</title><circle className="node-glow" r={20+Math.sqrt(n.count)*3+(n.id===selected?5:0)} fill={`url(#node-glow-${colors[primary(n)].slice(1)})`}/><text x={23+Math.sqrt(n.count)*3} y="5">{n.title} · {n.count}건</text>
         </g>)}
       </g>
     </svg>
     {popup&&<section ref={cardRef} className="article-popover" role="dialog" aria-labelledby="popover-title" style={position}>
       <button ref={closeRef} className="popover-close" aria-label="기사 카드 닫기" onClick={()=>dismiss(true)}>×</button>
-      <div className="eyebrow">SELECTED STORY</div><h2 id="popover-title">{popup.title}</h2>
-      <div className="meta">브리핑 {popup.date}</div>
-      <div className="chips">{popup.tags.slice(0,2).map(t=><span className="chip" key={t.cat+t.group}>{t.cat} / {t.group}</span>)}</div>
-      <p className="popover-summary">{popup.text.replace(/\*/g,'').slice(0,170)}{popup.text.length>170?'…':''}</p>
-      <div className="popover-actions"><button onClick={()=>{dismiss();const detail=document.getElementById('article-detail');detail?.focus({preventScroll:true});detail?.scrollIntoView({block:'nearest',behavior:'auto'})}}>상세 보기</button>{popup.links[0]&&<a href={popup.links[0].url} target="_blank" rel="noopener noreferrer">원문 보기</a>}</div>
+      <div className="eyebrow">EXPLORE STORIES</div><h2 id="popover-title">{popup.title}</h2>
+      <div className="meta">현재 조건의 기사 {popup.count}건 · 최근순</div>
+      <div className="popover-stories">{popup.articles.slice(0,3).map(article=><button key={article.id} onClick={()=>{dismiss();onArticle(article.id)}}><small>{article.date}</small>{article.title}</button>)}</div>
+      <div className="popover-actions"><button onClick={()=>{dismiss();onShowAll()}}>전체 기사 보기 · {popup.count}건</button></div>
     </section>}
-    <div className="map-caption"><span className="live-mark"/> 가까운 기술, 이어지는 뉴스<p>점을 선택하면 기사와 연결 이유를 볼 수 있습니다.</p></div>
+    <div className="map-caption"><span className="live-mark"/> 하나의 점, 여러 개의 이야기<p>점을 선택하면 관련 기사들을 볼 수 있습니다.</p></div>
     <div className="zoom"><button aria-pressed={motion} onClick={()=>{const next=!motion;setMotion(next);try{localStorage.setItem('panel-atlas-motion',next?'on':'off')}catch{}}}>{motion?'움직임 켜짐':'움직임 꺼짐'}</button><button aria-label="확대" onClick={()=>scale(1.2)}>＋</button><button aria-label="축소" onClick={()=>scale(1/1.2)}>−</button><button onClick={()=>{setZoom(1);setPan({x:0,y:0})}}>전체 보기</button></div>
   </div>;
 }
@@ -121,37 +122,37 @@ function Filters({filters,setFilters,onReset}) {
   </aside>
 }
 
-function Detail({article,edges,byId,onSelect}) {
-  const ref=useRef(null);
-  useEffect(()=>{ref.current.scrollTop=0},[article?.id]);
-  const related=article?edges.filter(e=>e.a===article.id||e.b===article.id).sort((a,b)=>b.score-a.score):[];
-  return <aside id="article-detail" tabIndex={-1} className="detail" ref={ref} aria-live="polite">{!article?<><div className="eyebrow">ARTICLE DETAIL</div><h2>탐색할 기사를 찾아보세요.</h2><p>검색어나 필터를 변경하면 기사가 표시됩니다.</p></>:<>
-    <div className="eyebrow">SELECTED STORY</div><h2>{article.title}</h2><div className="meta">브리핑 {article.date} · {primary(article)}</div>
-    <div className="chips">{article.tags.length?article.tags.map(t=><span className="chip" key={t.cat+t.group}>{t.cat} / {t.group}</span>):<span className="chip">기타·미분류</span>}</div>
-    <div className="article-text">{article.text}</div><div className="source-links">{article.links.map((l,i)=><a key={l.url+i} href={l.url} target="_blank" rel="noopener noreferrer">{l.label} · 원문 보기</a>)}</div>
-    <h3 className="related-title">연결된 기사 <span className="meta">{related.length}</span></h3>{related.length?related.map(e=>{const b=byId.get(e.a===article.id?e.b:e.a);return <button className="related" key={b.id} onClick={()=>onSelect(b.id)}>{b.title}<small>{e.shared.length?'공통 분류: '+e.shared.slice(0,3).join(' · '):'본문 표현의 유사성'}<br/>관련도 점수 {e.score.toFixed(2)} · 확률 아님</small></button>}):<p className="meta">현재 필터에서 기준을 넘는 연결이 없습니다.</p>}
-  </>}</aside>
+function ArticlePanel({node,selectedArticle,onSelect}) {
+  const article=node?.articles.find(a=>a.id===selectedArticle)||node?.articles[0];
+  return <section id="article-panel" className="article-panel" tabIndex={-1} aria-label="관련 기사 목록">
+    <div className="panel-heading"><div><div className="eyebrow">STORIES IN THIS GROUP</div><h2>{node?node.title:'지도에서 키워드 또는 기업을 선택하세요'}</h2></div>{node&&<span>{node.count}개 기사 · 최근순</span>}</div>
+    {node&&<div className="reading-grid"><div className="group-articles">{node.articles.map(a=><button key={a.id} className={`group-article ${article?.id===a.id?'active':''}`} aria-pressed={article?.id===a.id} onClick={()=>onSelect(a.id)}><small>{a.date}</small><strong>{a.title}</strong><p>{a.text.replace(/\*/g,'').slice(0,100)}…</p></button>)}</div>
+      {article&&<article className="reading-detail" aria-live="polite"><div className="meta">브리핑 {article.date}</div><h3>{article.title}</h3><div className="chips">{article.tags.map(t=><span className="chip" key={t.cat+t.group}>{t.cat} / {t.group}</span>)}</div><div className="article-text">{article.text}</div><div className="source-links">{article.links.map((l,i)=><a key={l.url+i} href={l.url} target="_blank" rel="noopener noreferrer">{l.label} · 원문 보기</a>)}</div></article>}
+    </div>}
+  </section>
 }
 
 const emptyFilters={query:'',category:'',group:'',date:''};
 export default function App() {
-  const [filters,setFilters]=useState(emptyFilters),[selected,setSelected]=useState(data.articles.find(a=>a.title.includes('Kyulux'))?.id),[mode,setMode]=useState('map'),[resetKey,setResetKey]=useState(0);
+  const [filters,setFilters]=useState(emptyFilters),[selected,setSelected]=useState(null),[mode,setMode]=useState('technology'),[resetKey,setResetKey]=useState(0),[selectedArticle,setSelectedArticle]=useState(null);
   const help=useRef(null);
-  const nodes=data.articles;
-  const byId=useMemo(()=>new Map(nodes.map(n=>[n.id,n])),[nodes]);
-  const visible=useMemo(()=>filterArticles(nodes,filters),[nodes,filters]);
-  const ids=new Set(visible.map(n=>n.id));
-  const active=ids.has(selected)?selected:visible[0]?.id;
-  const edges=useMemo(()=>{const visibleIds=new Set(visible.map(n=>n.id));return data.edges.filter(e=>visibleIds.has(e.a)&&visibleIds.has(e.b))},[visible]);
-  const arranged=useMemo(()=>layout(visible,edges),[visible,edges]);
-  const reset=()=>{setFilters(emptyFilters);setResetKey(k=>k+1)};
+  const visible=useMemo(()=>filterArticles(data.articles,filters),[filters]);
+  const grouped=useMemo(()=>groupArticles(visible,mode,filters),[visible,mode,filters]);
+  const arranged=useMemo(()=>layout(grouped.nodes,grouped.edges),[grouped]);
+  const active=grouped.nodes.find(n=>n.id===selected);
+  const selectGroup=id=>{setSelected(id);setSelectedArticle(null)};
+  const changeFilters=next=>{setFilters(next);setSelected(null);setSelectedArticle(null)};
+  const changeMode=next=>{setMode(next);setSelected(null);setSelectedArticle(null)};
+  const reset=()=>{changeFilters(emptyFilters);setResetKey(k=>k+1)};
+  const showArticles=()=>{const panel=document.getElementById('article-panel');panel?.focus({preventScroll:true});panel?.scrollIntoView({block:'start',behavior:'auto'})};
+  const openArticle=id=>{setSelectedArticle(id);showArticles()};
   return <><header><a className="brand" href="./"><span className="logo">✳</span>PANEL ATLAS<small>디스플레이 뉴스 지도</small></a><span className="edition">{data.month==='all'?'ALL ARCHIVE':data.month}<b>초안</b></span><button onClick={()=>help.current.showModal()}>지도 읽는 법</button></header>
-    <main><Filters filters={filters} setFilters={setFilters} onReset={reset}/><section className="workspace">
-      <div className="toolbar"><div><strong>{visible.length} / {nodes.length}개 기사</strong><span id="edgeCount">{edges.length}개 연결</span></div><div className="switch"><button aria-pressed={mode==='map'} onClick={()=>setMode('map')}>연결 지도</button><button aria-pressed={mode==='list'} onClick={()=>setMode('list')}>기사 목록</button></div></div>
-      <Graph resetKey={resetKey} hidden={mode!=='map'||!visible.length} nodes={arranged} edges={edges} selected={active} onSelect={setSelected}/>
-      {!visible.length?<div id="empty">조건에 맞는 기사가 없습니다.<br/><button onClick={reset}>필터 초기화</button></div>:mode==='list'&&<div id="list">{visible.map(a=><button key={a.id} className={`card ${a.id===active?'selected':''}`} onClick={()=>setSelected(a.id)}><span className="meta">{a.date} · {primary(a)}</span><h3>{a.title}</h3><p>{a.text.slice(0,130)}…</p></button>)}</div>}
-      <footer><span>연결: 텍스트 유사도 + 기술 분류 공통점</span><span>분류는 규칙 기반 초안 · 다중 분류</span></footer>
-    </section><Detail article={byId.get(active)} edges={edges} byId={byId} onSelect={setSelected}/></main>
-    <dialog ref={help}><button className="close" onClick={()=>help.current.close()}>닫기</button><div className="eyebrow">ABOUT THIS MAP</div><h2>이 지도는 어떻게 연결되나요?</h2><p>GitHub summary {data.files.length}개의 기사·연구 항목을 사용합니다. 날짜는 브리핑일 기준입니다.</p><p>TF-IDF 코사인 유사도 65%와 하위 그룹 Jaccard 유사도 35%로 관련도를 계산합니다. 각 기사의 상위 3개 후보 중 점수가 0.12를 넘는 연결을 표시합니다.</p><p>상위 분류와 하위 그룹만 표시합니다. 다중 분류를 허용하고 해당하지 않는 항목은 기타·미분류로 남깁니다. 자동 분류는 문맥 검토가 필요한 초안입니다.</p><p>화면 거리는 배치의 근사치이며 의미 거리나 확률이 아닙니다. 임베딩 모델은 아직 사용하지 않습니다.</p><p>검색·분류·날짜 조건은 함께 적용됩니다. 지도를 휠로 확대하고 빈 공간을 드래그해 이동하세요. 키보드로는 기사 목록이나 지도 노드를 선택할 수 있습니다.</p></dialog>
+    <main className="atlas-main"><Filters filters={filters} setFilters={changeFilters} onReset={reset}/><div className="atlas-content"><section className="workspace">
+      <div className="toolbar"><div><strong>{grouped.nodes.length}개 {mode==='technology'?'키워드':'기업 묶음'}</strong><span id="edgeCount">{visible.length} / {data.articles.length}개 기사</span></div><div className="switch" aria-label="탐색 기준"><button aria-pressed={mode==='technology'} onClick={()=>changeMode('technology')}>기술 키워드</button><button aria-pressed={mode==='company'} onClick={()=>changeMode('company')}>기업</button></div></div>
+      <Graph resetKey={resetKey} hidden={!visible.length} nodes={arranged} edges={grouped.edges} selected={active?.id} onSelect={selectGroup} onArticle={openArticle} onShowAll={showArticles}/>
+      {!visible.length&&<div id="empty">조건에 맞는 기사가 없습니다.<br/><button onClick={reset}>필터 초기화</button></div>}
+      <footer><span>선: 같은 기사에 함께 등장 · 점 크기: 기사 수</span><span>복수 키워드·기업 허용 · 전체 기사는 중복 제외</span></footer>
+    </section><ArticlePanel node={active} selectedArticle={selectedArticle} onSelect={setSelectedArticle}/></div></main>
+    <dialog ref={help}><button className="close" onClick={()=>help.current.close()}>닫기</button><div className="eyebrow">ABOUT THIS MAP</div><h2>무엇을 기준으로 찾을까요?</h2><p>기술 키워드와 기업 중 탐색 기준을 선택하세요. 검색·기술 분류·브리핑 날짜 조건은 전환해도 유지됩니다.</p><p>사이드바에는 상위 분류와 하위 그룹, 지도에는 세부 기술 키워드 또는 기업을 표시합니다. 같은 이름과 별칭은 하나의 점으로 묶습니다. 분류 선택 시 해당 범위에 속하는 기술 키워드만 표시합니다.</p><p>점의 숫자는 현재 필터에서 해당하는 기사 수입니다. 점을 누르면 최근 기사 3개를 확인하고 하단에서 전체 기사와 요약을 읽을 수 있습니다. 하나의 기사가 여러 점에 포함될 수 있지만 전체 기사 수에는 한 번만 집계합니다.</p><p>선은 같은 기사에서 함께 언급된 관계이며 협력·거래 관계를 의미하지 않습니다. 굵기는 공통 기사 수, 화면 위치는 배치의 근사치입니다. 키워드·기업은 규칙 기반 추출이며 문맥 확인이 필요합니다. 사전에 없는 항목은 미분류 묶음에 남깁니다.</p><p>날짜는 원문 발행일이 아닌 브리핑일입니다. 움직임 옵션은 이 브라우저에 저장하며, 기본값은 기기의 동작 줄이기 설정을 따릅니다.</p></dialog>
   </>
 }

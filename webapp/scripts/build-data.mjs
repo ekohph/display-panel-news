@@ -15,7 +15,8 @@ const taxonomy = {
  '재료': {'발광 소재·방식':'TADF|인광|형광|Hyperfluorescence|발광체','소재 계열':'양자점|Quantum Dot|페로브스카이트|Perovskite|산화물|IGZO|IGO 채널|소재 특허','OLED 기능성 소재':'도펀트|dopant|host|HTL|ETL|OLED 소재|PDL','전극·절연·봉지 소재':'전극|절연막|봉지재|배리어'},
  'OLED': {'소자 구조':'탠덤|tandem|RGBB|소자 구조','색 구현':'WOLED|QD-OLED|백색 OLED|색변환','형태':'폴더블|롤러블|플렉시블|투명|초박형|foldable','성능·열화':'EQE|수명|휘도|효율|번인|색순도|Hz'},
  'BP': {'TFT 기술':'LTPO|LTPS|IGZO|TFT|백플레인','소자 구조':'MFMIS|게이트|강유전체','전기적 특성':'문턱전압|이동도|누설|메모리 윈도|소자 전도도','기판':'PI 기판|실리콘 기판|CMOS|유연 TFT'},
- '구동': {'회로·IC':'DDIC|TCON|화소 회로|인버터|논리 회로','보상':'보상|compensation','구동 방식':'선택 구동|전류 구동|전압 구동|PWM|PAM|서브픽셀 전환','동작·화질':'주사율|Hz|플리커|저전력|Mura'}
+ '구동': {'회로·IC':'DDIC|TCON|화소 회로|인버터|논리 회로','보상':'보상|compensation','구동 방식':'선택 구동|전류 구동|전압 구동|PWM|PAM|서브픽셀 전환','동작·화질':'주사율|Hz|플리커|저전력|Mura'},
+ '센서': {'터치·입력':'터치|touch|스타일러스|stylus|펜 입력','광·이미지 센서':'광센서|이미지 센서|조도 센서|NIR 센서|photodetector|image sensor|ambient light sensor','생체인식':'지문|생체인식|fingerprint|biometric','압력·근접 센서':'압력 센서|근접 센서|pressure sensor|proximity sensor'}
 };
 const articles=[];
 for(const file of files) {

@@ -1,4 +1,4 @@
-export const colors = {장비:'#d69a38',공정:'#3b9d86',재료:'#a678c8',OLED:'#4d8ac4',BP:'#df7769',구동:'#6c9a52','기타·미분류':'#929eac'};
+export const colors = {장비:'#d69a38',공정:'#3b9d86',재료:'#a678c8',OLED:'#4d8ac4',BP:'#df7769',구동:'#6c9a52',센서:'#28a6b5','기타·미분류':'#929eac'};
 export const primary = a => a.tags[0]?.cat || '기타·미분류';
 export function layout(articles, edges) {
   const nodes = articles.map((a,i)=>({...a,x:500+Math.cos(i*2.399)*Math.sqrt(i+1)*47,y:405+Math.sin(i*2.399)*Math.sqrt(i+1)*47,vx:0,vy:0}));
