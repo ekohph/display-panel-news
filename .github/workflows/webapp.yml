@@ -1,0 +1,31 @@
+name: Build Panel Atlas
+on:
+  push:
+    branches: [main, 'codex/**']
+    paths: ['summaries/**', 'webapp/**', '.github/workflows/webapp.yml']
+  pull_request:
+    paths: ['summaries/**', 'webapp/**', '.github/workflows/webapp.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: webapp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: webapp/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: panel-atlas-dist
+          path: webapp/dist
+          retention-days: 14

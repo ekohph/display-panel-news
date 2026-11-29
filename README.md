@@ -19,6 +19,7 @@
 - `trends/weekly/`: 주간 경향 요약
 - `trends/monthly/`: 월간 산업 및 연구 경향 요약
 - `app/`: 요약 뉴스 기반 로컬 챗봇 웹앱 (Streamlit + LMStudio, 선택 사항)
+- `webapp/`: Panel Atlas 뉴스 연결 지도 (React + Vite, [실행·재인덱싱 안내](webapp/README.md))
 - `docs/images/`: 문서용 이미지
 
 예시:
