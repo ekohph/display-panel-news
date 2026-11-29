@@ -4,30 +4,37 @@ import {colors,primary,layout,filterArticles} from './graph.js';
 
 function Graph({nodes,edges,selected,onSelect,hidden,resetKey}) {
   const [zoom,setZoom]=useState(1),[pan,setPan]=useState({x:0,y:0});
-  const [progress,setProgress]=useState(()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches?1:0);
+  const [motion,setMotion]=useState(()=>{
+    let saved;try{saved=localStorage.getItem('panel-atlas-motion')}catch{}
+    return saved?saved==='on':!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  });
+  const [progress,setProgress]=useState(motion?0:1);
   const [popupId,setPopupId]=useState(null),[position,setPosition]=useState({left:12,top:12});
   const mapRef=useRef(null),cardRef=useRef(null),trigger=useRef(null),closeRef=useRef(null);
   const frame=useRef(null);
   const settle=()=>{cancelAnimationFrame(frame.current);setProgress(1)};
   useEffect(()=>{
     const preference=window.matchMedia('(prefers-reduced-motion: reduce)');
-    const onPreference=()=>{if(preference.matches)settle()};
+    const onPreference=()=>{
+      let saved;try{saved=localStorage.getItem('panel-atlas-motion')}catch{}
+      if(!saved)setMotion(!preference.matches);
+    };
     preference.addEventListener('change',onPreference);
-    if(preference.matches)setProgress(1);
+    if(!motion)setProgress(1);
     else {
       setProgress(0);
       let start;
       const tick=now=>{
         start??=now;
-        const next=Math.min(1,(now-start)/1500);
+        const next=Math.max(0,Math.min(1,(now-start-180)/1800));
         setProgress(next);
         if(next<1)frame.current=requestAnimationFrame(tick);
       };
       frame.current=requestAnimationFrame(tick);
     }
     return()=>{cancelAnimationFrame(frame.current);preference.removeEventListener('change',onPreference)};
-  },[]);
-  useEffect(()=>{setZoom(1);setPan({x:0,y:0});setPopupId(null)},[resetKey]);
+  },[nodes,motion]);
+  useEffect(()=>{setZoom(1);setPan({x:0,y:0});setPopupId(null)},[resetKey,nodes]);
   useEffect(()=>{setPopupId(null)},[hidden,nodes]);
   const svg=useRef(null),drag=useRef(null);
   // Animate the coordinates themselves so every edge stays attached to its dots.
@@ -36,7 +43,7 @@ function Graph({nodes,edges,selected,onSelect,hidden,resetKey}) {
     const delay=(seed%7)*.018;
     const t=Math.max(0,Math.min(1,(progress-delay)/(1-delay)));
     const u=t-1,ease=1+2.1*u*u*u+1.1*u*u;
-    const startX=500+(n.x-500)*.28,startY=410+(n.y-410)*.28;
+    const startX=500+(n.x-500)*.12,startY=410+(n.y-410)*.12;
     return {...n,x:startX+(n.x-startX)*ease,y:startY+(n.y-startY)*ease};
   });
   const byId=new Map(animatedNodes.map(n=>[n.id,n]));
@@ -72,14 +79,14 @@ function Graph({nodes,edges,selected,onSelect,hidden,resetKey}) {
     el.addEventListener('wheel',wheel,{passive:false});
     return()=>el.removeEventListener('wheel',wheel);
   },[]);
-  return <div id="map" ref={mapRef} hidden={hidden} onPointerDownCapture={settle} onFocusCapture={settle}>
+  return <div id="map" ref={mapRef} hidden={hidden} data-layout-progress={progress.toFixed(3)} data-reduced-motion={window.matchMedia('(prefers-reduced-motion: reduce)').matches} onPointerDownCapture={settle} onFocusCapture={settle}>
     <svg ref={svg} id="graph" viewBox="0 0 1000 820" role="group" aria-label="기술 관련 뉴스 연결 지도"
       onPointerDown={e=>{if(e.target.closest('.node'))return;const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.current.getScreenCTM().inverse());drag.current={...p.toJSON(),px:pan.x,py:pan.y};e.currentTarget.setPointerCapture(e.pointerId)}}
       onPointerMove={e=>{if(!drag.current)return;const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.current.getScreenCTM().inverse());setPan({x:drag.current.px+p.x-drag.current.x,y:drag.current.py+p.y-drag.current.y})}}
       onPointerUp={()=>drag.current=null} onPointerCancel={()=>drag.current=null}>
       <g transform={`translate(${500*(1-zoom)+pan.x},${410*(1-zoom)+pan.y}) scale(${zoom})`}>
         {edges.map(e=><line key={e.a+e.b} className={`edge ${e.a===selected||e.b===selected?'highlight':''}`} x1={byId.get(e.a).x} y1={byId.get(e.a).y} x2={byId.get(e.b).x} y2={byId.get(e.b).y} strokeWidth={1+e.score*3}/>)}
-        {animatedNodes.map(n=><g key={n.id} className={`node ${n.id===selected?'selected':''} ${selected&&!neighbors.has(n.id)&&n.id!==selected?'dim':''}`} transform={`translate(${n.x},${n.y})`} role="button" tabIndex={0} aria-label={n.title} aria-pressed={n.id===selected} aria-haspopup="dialog" aria-expanded={popup?.id===n.id} onClick={e=>selectNode(n,e)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectNode(n,e)}}}>
+        {animatedNodes.map(n=><g key={n.id} className={`node ${n.id===selected?'selected':''} ${progress===1&&selected&&!neighbors.has(n.id)&&n.id!==selected?'dim':''}`} transform={`translate(${n.x},${n.y})`} role="button" tabIndex={0} aria-label={n.title} aria-pressed={n.id===selected} aria-haspopup="dialog" aria-expanded={popup?.id===n.id} onClick={e=>selectNode(n,e)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectNode(n,e)}}}>
           <title>{n.title}</title><circle r={n.id===selected?14:9} fill={colors[primary(n)]}/><text x="15" y="5">{n.title.split(/[:：]/)[0].slice(0,17)}</text>
         </g>)}
       </g>
@@ -93,7 +100,7 @@ function Graph({nodes,edges,selected,onSelect,hidden,resetKey}) {
       <div className="popover-actions"><button onClick={()=>{dismiss();const detail=document.getElementById('article-detail');detail?.focus({preventScroll:true});detail?.scrollIntoView({block:'nearest',behavior:'auto'})}}>상세 보기</button>{popup.links[0]&&<a href={popup.links[0].url} target="_blank" rel="noopener noreferrer">원문 보기</a>}</div>
     </section>}
     <div className="map-caption"><span className="live-mark"/> 가까운 기술, 이어지는 뉴스<p>점을 선택하면 기사와 연결 이유를 볼 수 있습니다.</p></div>
-    <div className="zoom"><button aria-label="확대" onClick={()=>scale(1.2)}>＋</button><button aria-label="축소" onClick={()=>scale(1/1.2)}>−</button><button onClick={()=>{setZoom(1);setPan({x:0,y:0})}}>전체 보기</button></div>
+    <div className="zoom"><button aria-pressed={motion} onClick={()=>{const next=!motion;setMotion(next);try{localStorage.setItem('panel-atlas-motion',next?'on':'off')}catch{}}}>{motion?'움직임 켜짐':'움직임 꺼짐'}</button><button aria-label="확대" onClick={()=>scale(1.2)}>＋</button><button aria-label="축소" onClick={()=>scale(1/1.2)}>−</button><button onClick={()=>{setZoom(1);setPan({x:0,y:0})}}>전체 보기</button></div>
   </div>;
 }
 
@@ -130,17 +137,18 @@ const emptyFilters={query:'',category:'',group:'',date:''};
 export default function App() {
   const [filters,setFilters]=useState(emptyFilters),[selected,setSelected]=useState(data.articles.find(a=>a.title.includes('Kyulux'))?.id),[mode,setMode]=useState('map'),[resetKey,setResetKey]=useState(0);
   const help=useRef(null);
-  const nodes=useMemo(()=>layout(data.articles,data.edges),[]);
+  const nodes=data.articles;
   const byId=useMemo(()=>new Map(nodes.map(n=>[n.id,n])),[nodes]);
   const visible=useMemo(()=>filterArticles(nodes,filters),[nodes,filters]);
   const ids=new Set(visible.map(n=>n.id));
   const active=ids.has(selected)?selected:visible[0]?.id;
-  const edges=data.edges.filter(e=>ids.has(e.a)&&ids.has(e.b));
+  const edges=useMemo(()=>{const visibleIds=new Set(visible.map(n=>n.id));return data.edges.filter(e=>visibleIds.has(e.a)&&visibleIds.has(e.b))},[visible]);
+  const arranged=useMemo(()=>layout(visible,edges),[visible,edges]);
   const reset=()=>{setFilters(emptyFilters);setResetKey(k=>k+1)};
   return <><header><a className="brand" href="./"><span className="logo">✳</span>PANEL ATLAS<small>디스플레이 뉴스 지도</small></a><span className="edition">{data.month==='all'?'ALL ARCHIVE':data.month}<b>초안</b></span><button onClick={()=>help.current.showModal()}>지도 읽는 법</button></header>
     <main><Filters filters={filters} setFilters={setFilters} onReset={reset}/><section className="workspace">
       <div className="toolbar"><div><strong>{visible.length} / {nodes.length}개 기사</strong><span id="edgeCount">{edges.length}개 연결</span></div><div className="switch"><button aria-pressed={mode==='map'} onClick={()=>setMode('map')}>연결 지도</button><button aria-pressed={mode==='list'} onClick={()=>setMode('list')}>기사 목록</button></div></div>
-      <Graph resetKey={resetKey} hidden={mode!=='map'||!visible.length} nodes={visible} edges={edges} selected={active} onSelect={setSelected}/>
+      <Graph resetKey={resetKey} hidden={mode!=='map'||!visible.length} nodes={arranged} edges={edges} selected={active} onSelect={setSelected}/>
       {!visible.length?<div id="empty">조건에 맞는 기사가 없습니다.<br/><button onClick={reset}>필터 초기화</button></div>:mode==='list'&&<div id="list">{visible.map(a=><button key={a.id} className={`card ${a.id===active?'selected':''}`} onClick={()=>setSelected(a.id)}><span className="meta">{a.date} · {primary(a)}</span><h3>{a.title}</h3><p>{a.text.slice(0,130)}…</p></button>)}</div>}
       <footer><span>연결: 텍스트 유사도 + 기술 분류 공통점</span><span>분류는 규칙 기반 초안 · 다중 분류</span></footer>
     </section><Detail article={byId.get(active)} edges={edges} byId={byId} onSelect={setSelected}/></main>
