@@ -2,63 +2,60 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-
+from unittest.mock import patch
 from fastapi.testclient import TestClient
 from backend.main import APP_ROOT, create_app
+from backend import storage
 
+class TestEmbedding:
+    def __call__(self,input):
+        return [[1.0, float('OLED' in text), float('TADF' in text)] for text in input]
+    @staticmethod
+    def name():return 'test-embedding'
+    def get_config(self):return {}
+    def embed_query(self,input):return self(input)
 
 class ApiTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
+        self.temp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
-        self.path = self.root / "atlas.json"
-        self.data = json.loads((APP_ROOT / "src/generated/atlas.json").read_text(encoding="utf-8"))
-        self.write_data()
-        self.client = TestClient(create_app(self.path, self.root / "dist"))
+        self.root=Path(self.temp.name)
+        self.data=json.loads((APP_ROOT/'src/generated/atlas.json').read_text(encoding='utf-8'))
+        self.data['articles']=self.data['articles'][:3]
+        self.manifest=storage.publish(self.data,self.root,TestEmbedding())
+        self.client=TestClient(create_app(self.root))
         self.addCleanup(self.client.close)
 
-    def write_data(self):
-        self.path.write_text(json.dumps(self.data), encoding="utf-8")
+    def test_sqlite_contract_analytics_and_replacement(self):
+        result=self.client.get('/api/news-explorer/atlas')
+        self.assertEqual(result.status_code,200)
+        self.assertEqual(result.headers['X-Dataset-Version'],self.manifest['version'])
+        self.assertEqual(len(result.json()['articles']),3)
+        report=self.client.get('/api/news-explorer/analytics').json()
+        self.assertEqual(sum(row['articles'] for row in report['monthly']),3)
+        self.data['articles']=self.data['articles'][:1]
+        self.data['articles'][0]['title']='Edited article'
+        new=storage.publish(self.data,self.root,TestEmbedding())
+        result=self.client.get('/api/news-explorer/atlas')
+        self.assertNotEqual(new['version'],self.manifest['version'])
+        self.assertEqual(len(result.json()['articles']),1)
+        self.assertEqual(result.json()['articles'][0]['title'],'Edited article')
+        self.assertEqual(self.client.get('/api/missing').status_code,404)
 
-    def test_index_contract_and_reload(self):
-        result = self.client.get("/api/news-explorer/atlas")
-        self.assertEqual(result.status_code, 200)
-        self.assertEqual(result.headers["cache-control"], "no-store")
-        self.assertGreater(len(self.data["articles"]), 0)
-        self.assertEqual(len(result.json()["articles"]), len(self.data["articles"]))
-        self.assertEqual(result.json()["month"], self.data["month"])
-        self.assertIn("sourceLabels", result.json()["articles"][0])
-        self.assertNotIn("edges", result.json())  # Legacy TF-IDF edges are not UI edges.
-        self.data["articles"] = self.data["articles"][:1]
-        self.write_data()
-        self.assertEqual(len(self.client.get("/api/news-explorer/atlas").json()["articles"]), 1)
-        self.assertEqual(self.client.get("/api/news-explorer/health").json()["articles"], 1)
+    def test_failed_publish_keeps_previous_snapshot(self):
+        class Broken(TestEmbedding):
+            def __call__(self,input):raise RuntimeError('Embedding unavailable')
+        with self.assertRaises(Exception):storage.publish(self.data,self.root,Broken())
+        self.assertEqual(self.client.get('/api/news-explorer/health').json()['version'],self.manifest['version'])
 
-    def test_unavailable_or_invalid_index(self):
-        for invalid in ("not json", '{"articles": []}'):
-            self.path.write_text(invalid, encoding="utf-8")
-            with self.assertLogs("backend.main", level="ERROR"):
-                self.assertEqual(self.client.get("/api/news-explorer/atlas").status_code, 503)
-        self.path.unlink()
-        with self.assertLogs("backend.main", level="ERROR"):
-            self.assertEqual(self.client.get("/api/news-explorer/health").status_code, 503)
+    def test_chroma_search_and_unavailable_store(self):
+        with patch('backend.storage.DefaultEmbeddingFunction',return_value=TestEmbedding()):
+            response=self.client.get('/api/news-explorer/search',params={'q':'OLED','limit':2})
+            self.assertEqual(response.status_code,200)
+            self.assertEqual(len(response.json()['results']),2)
+            self.assertTrue(all(r['article']['id'] in {a['id'] for a in self.data['articles']} for r in response.json()['results']))
+        (self.root/'current.json').unlink()
+        with self.assertLogs('backend.main',level='ERROR'):
+            self.assertEqual(self.client.get('/api/news-explorer/atlas').status_code,503)
 
-    def test_host_router_and_static_page(self):
-        from fastapi import FastAPI
-        from backend.main import create_router
-        host = FastAPI()
-        host.include_router(create_router(self.path))
-        with TestClient(host) as client:
-            self.assertEqual(client.get("/api/news-explorer/atlas").status_code, 200)
-        dist = self.root / "dist"
-        dist.mkdir()
-        (dist / "index.html").write_text("<h1>Explorer</h1>", encoding="utf-8")
-        with TestClient(create_app(self.path, dist)) as client:
-            self.assertIn("Explorer", client.get("/news-explorer/").text)
-            self.assertEqual(client.get("/api/missing").status_code, 404)
-            self.assertEqual(client.get("/news-explorer/missing.js").status_code, 404)
-
-
-if __name__ == "__main__":
-    unittest.main()
+if __name__=='__main__':unittest.main()

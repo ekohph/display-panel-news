@@ -1,3 +1,4 @@
+import {entitiesFor} from '../src/grouping.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -50,7 +51,9 @@ for(const file of files) {
   }
   tags.sort((a,b)=>Number(match(taxonomy[b.cat][b.group],title))-Number(match(taxonomy[a.cat][a.group],title)));
   const id=date+'-'+createHash('sha256').update(title+'\n'+originalLinks[0].url).digest('hex').slice(0,12);
-  articles.push({id,date,title,text,links,tags,sourceLabels:originalLinks.map(l=>l.label)});
+  const article={id,date,title,text,links,tags,sourceLabels:originalLinks.map(l=>l.label),sourceFile:file.split(path.sep).join('/'),contentHash:createHash('sha256').update(body).digest('hex')};
+  article.organizations=entitiesFor(article,'company').map(({id,title,kind,evidence})=>({id,title,kind,evidence}));
+  articles.push(article);
  }
 }
 // TF-IDF word features; taxonomy overlap is explicit and inspectable, not an embedding.

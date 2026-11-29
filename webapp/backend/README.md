@@ -1,70 +1,55 @@
-# FastAPI 실행과 통합
+# DB 인덱싱 및 FastAPI 운영
 
+## 구성
 
-React는 `/api/news-explorer/atlas`에서 데이터를 읽는다. FastAPI는 Node 인덱서가 생성한 JSON을 제공한다. 검색·분류·조직 묶음·맵 배치는 React에 유지한다.
+- Node.js: 3000 포트, React 정적 화면과 API 프록시
+- FastAPI: 8001 포트, API만 제공
+- SQLite: 기사 원문/태그/조직/출처/본문 해시의 기준 저장소
+- DuckDB: SQLite에서 만든 분석 스냅샷, 월·분류·조직별 집계
+- Chroma: article_id와 문서/임베딩/월 metadata를 가진 검색 인덱스
 
-## 설치 및 독립 실행
+전체 실행 명령은 [webapp README](../README.md)를 참고합니다. Vite는 사용하지 않습니다.
 
-Node.js 22.12 이상, Python 3.10 이상이 필요하다. 다음 명령은 `webapp/` 기준이다. Windows PowerShell 예시:
+## 데이터 흐름과 갱신
 
-```powershell
-npm ci
-npm run build
-python -m venv .venv
-./.venv/Scripts/python.exe -m pip install -r backend/requirements-dev.txt
-./.venv/Scripts/python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8001
+```text
+summaries/**/*.md
+ → Node Markdown 파서 (중간 atlas.json)
+ → Python backend.index_data
+ → 새 버전 디렉터리의 SQLite → DuckDB → Chroma
+ → 모두 성공하면 current.json을 원자적으로 교체
+ → API가 해당 버전 DB 조회
 ```
 
-macOS/Linux에서는 `.venv/Scripts/python.exe` 대신 `.venv/bin/python`을 사용한다. 운영 설치에는 `backend/requirements.txt`만 필요하다.
+`webapp/`에서 `.venv/Scripts/python.exe -m backend.index_data`를 실행합니다. 기본 저장 위치는 `webapp/data/`이며 `NEWS_DATA_DIR` 환경 변수로 인덱서와 API 모두 같은 절대 경로를 지정합니다.
 
-- 웹앱: `http://127.0.0.1:8001/news-explorer/`
-- API 문서: `http://127.0.0.1:8001/docs`
-- 데이터: `GET /api/news-explorer/atlas`
-- 데이터 준비 상태: `GET /api/news-explorer/health`
+각 버전 폴더에는 `articles.sqlite3`, `analytics.duckdb`, `chroma/`가 있습니다. 현재는 전체 snapshot 재생성 방식으로 추가·수정·삭제를 반영합니다. 변경분만 재임베딩하는 최적화는 아직 없습니다. 기사 ID는 동일 제목/첫 출처/브리핑일 기준으로 유지됩니다.
 
-빌드 후 서버를 시작하면 `/news-explorer/`에서 정적 React 화면을 제공한다. 빌드 전에 시작한 서버에는 정적 경로가 등록되지 않으므로 빌드 후 재시작한다. 개발 시에는 FastAPI를 실행한 상태로 다른 터미널에서 `npm run dev`를 실행한다. Vite의 `/api/news-explorer` 프록시가 8001 포트로 전달하므로 별도의 CORS 설정이 필요 없다. `npm run preview`도 같은 API 프록시를 사용한다.
+새 버전 생성 실패 시 기존 current.json은 그대로 유지됩니다. 이전 버전은 진행 중인 조회를 위해 자동 삭제하지 않습니다. 동시 인덱싱은 index.lock으로 차단합니다. 강제 종료로 lock이 남으면 해당 프로세스가 종료되었는지 확인한 뒤 운영자가 제거합니다. 이전 DB 버전은 사용 중인 서버를 종료한 상태에서 필요에 따라 정리합니다.
 
-## 재인덱싱
+서버는 JSON을 원본 데이터로 읽지 않습니다. atlas API는 SQLite, analytics API는 DuckDB, search API는 Chroma를 조회하고 SQLite 기사로 결과를 연결합니다. JSON은 파서 전달물 및 활성 snapshot manifest에만 사용합니다.
 
-`summaries/`의 Markdown을 갱신한 후 `webapp/`에서 다음을 실행한다.
+## API
 
-```sh
-npm run index
-```
+| 경로 | 기능 |
+| --- | --- |
+| GET `/api/news-explorer/atlas` | SQLite의 전체 기사·분류; 기존 React 계약 유지 |
+| GET `/api/news-explorer/health` | SQLite 조회 상태·활성 버전·기사 수 |
+| GET `/api/news-explorer/analytics` | DuckDB 월별/기술 분류별/조직별 집계 |
+| GET `/api/news-explorer/search?q=OLED&limit=5&months=2026-11` | Chroma 벡터 검색; months 반복 전달 가능 |
 
-서버는 매 요청마다 현재 인덱스를 읽기 때문에 API 재시작이 필요 없다. 열린 화면은 새로고침하면 새 데이터를 읽는다. 자동 polling이나 파일 감시는 아직 없다. 인덱서는 임시 파일 생성 후 교체하며, 실패한 갱신을 위해 정상 기존 데이터를 지우지 않는다. `atlas.config.json`의 `month` 기본값은 `all`이다.
+health는 모든 벡터를 점검하는 무결성 검사는 아닙니다. 세 DB 생성 완료 여부는 publish 시 검증하며, 별도 저장소 손상은 해당 endpoint가 503으로 보고합니다. search의 distance는 확률이 아닙니다.
 
-API는 인덱싱 subprocess를 실행하지 않으며 쓰기/재인덱싱 HTTP 엔드포인트도 제공하지 않는다. CI나 운영 명령으로 생성 파일을 갱신한다. 기본 파일 경로는 `webapp/src/generated/atlas.json`이며 `NEWS_ATLAS_DATA` 환경 변수로 별도 절대 경로를 지정할 수 있다. 작업 디렉터리와 무관하게 기본 경로는 코드 파일 기준으로 계산한다.
+## 임베딩과 배포
 
-인덱스가 없거나 형식이 잘못되면 데이터·health API는 HTTP 503을 반환한다. React는 로딩, 실패·재시도, 빈 검색 결과를 구분한다. API 응답은 `Cache-Control: no-store`이며 서버 재시작 없이 교체된 데이터를 읽는다.
+기본 모델은 Chroma의 로컬 ONNX `all-MiniLM-L6-v2`입니다. 최초 실행에 모델 다운로드가 필요하며 이후 로컬 추론합니다. 유료 API 키는 필요 없습니다. 영어 중심 모델이라 한국어 자연어 의미 검색의 품질은 제한적입니다. 한국어 서비스 품질을 높이려면 다국어 임베딩 모델로 교체 후 전체 재인덱싱해야 합니다. 긴 기사 전체의 모든 문맥을 보존하는 문단별 chunk 검색은 아직 아닙니다.
 
-## 모체 FastAPI에 연결
+Node는 `API_ORIGIN`(기본 http://127.0.0.1:8001), `PORT`(3000), `HOST`(127.0.0.1)를 받습니다. API 오류는 JSON 502 또는 원래 API 상태로 전달하며 HTML index fallback을 하지 않습니다.
 
-이 패키지를 모체 Python 소스에서 import할 수 있는 위치에 배치한 뒤 기존 FastAPI 앱에 라우터만 포함한다. 아래는 모체 저장소에 맞게 import 경로를 조정할 예시다.
+FastAPI는 로컬 Persistent Chroma를 사용합니다. 운영 다중 워커/다중 호스트로 확장할 때는 Chroma 서버 모드와 공유 저장소 운영을 별도로 설계합니다. DuckDB 스냅샷은 읽기 전용으로 열어 쓰기 충돌을 피합니다.
 
-```python
-from pathlib import Path
-from backend.main import create_router
-
-app.include_router(create_router(Path('/srv/news/atlas.json')))
-# 기존 모체 앱의 인증 dependencies도 같은 방식으로 적용한다.
-```
-
-라우터는 `/api/news-explorer` 접두사를 자체 보유한다. 모체 Node.js 프록시에서 해당 경로를 기존 FastAPI로 전달한다. React 페이지를 직접 통합하는 경우 독립 앱의 정적 mount와 별도 FastAPI 프로세스는 필요 없다. 모체 앱의 인증과 API prefix 규칙은 실제 코드를 확인하여 적용한다.
-
-프런트의 기본 API 주소는 `/api/news-explorer/atlas`다. 다른 접두사가 필요하면 빌드 시 `VITE_ATLAS_API_URL`로 변경한다. 이 변수에는 공개 API 주소만 넣고 비밀 키를 넣지 않는다. 별도 origin을 사용하는 경우에만 호스트의 CORS/인증 정책에 맞춰 설정한다.
-
-응답 스키마는 `Atlas`, `Article`, `Tag`, `Link`로 정의되어 `/docs`에 표시된다. 조직 출처 추출을 위한 `sourceLabels`는 유지하고, 현재 맵에 쓰지 않는 기존 TF-IDF `edges`는 반환하지 않는다. 그룹 관계는 프런트의 `groupArticles()`가 계산한다.
+모체 FastAPI에는 `app.include_router(create_router(Path('/srv/news/data')))`를 등록합니다. 기존 인증 dependencies를 적용하고 모체 Node 서버에서 `/api/news-explorer/*`를 연결합니다. 같은 origin이므로 별도 CORS가 필요 없습니다. API는 임의 파일 경로나 임의 SQL을 입력받지 않습니다.
 
 ## 검증
 
-```powershell
-npm run index
-./.venv/Scripts/python.exe -m unittest backend.test_api
-npm test
-npm run build
-```
-
-Python 테스트는 실제 전체 기간 인덱스 응답, 파일 교체 후 즉시 반영, 누락/손상 인덱스의 503, 모체 앱 라우터 등록, 정적 화면과 잘못된 경로의 404를 검증한다. GitHub Actions에도 Python 테스트를 추가했다.
-
-구성 참고: [FastAPI APIRouter](https://fastapi.tiangolo.com/tutorial/bigger-applications/), [StaticFiles](https://fastapi.tiangolo.com/tutorial/static-files/), [TestClient](https://fastapi.tiangolo.com/tutorial/testing/).
+Node 테스트는 API HTML 오응답, 정적 파일 제공, API 프록시 상태·실패와 기존 필터를 검사합니다. Python 테스트는 실제 SQLite/DuckDB/Chroma 저장, 추가 버전 반영, 삭제·수정, publish 실패 시 이전 버전 유지, 검색 결과 기사 연결을 검증합니다. 자동 테스트에서는 작은 결정적 테스트 임베딩을 사용하므로 외부 모델 다운로드가 필요 없습니다. 실제 데이터 인덱싱에는 로컬 ONNX 모델을 사용합니다.

@@ -1,0 +1,10 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {spawnSync} from 'node:child_process';
+const root=fileURLToPath(new URL('../',import.meta.url));
+const local=path.join(root,'.venv',process.platform==='win32'?'Scripts/python.exe':'bin/python');
+const python=process.env.PYTHON|| (fs.existsSync(local)?local:'python');
+const result=spawnSync(python,['-m','backend.index_data'],{cwd:root,stdio:'inherit'});
+if(result.error)console.error(result.error.message);
+process.exit(result.status??1);

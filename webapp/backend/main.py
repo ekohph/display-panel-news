@@ -1,29 +1,19 @@
-"""Run from webapp/: python -m uvicorn backend.main:app --port 8001."""
-
-import json
-import logging
-import os
 from pathlib import Path
-
-from fastapi import APIRouter, FastAPI, HTTPException, Response
-from fastapi.responses import RedirectResponse
-from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ValidationError
+import logging
+import sqlite3
+from fastapi import APIRouter, FastAPI, HTTPException, Query, Response
+from pydantic import BaseModel
+from backend import storage
 
 APP_ROOT = Path(__file__).resolve().parents[1]
 logger = logging.getLogger(__name__)
 
-
 class Link(BaseModel):
     label: str
     url: str
-
-
 class Tag(BaseModel):
     cat: str
     group: str
-
-
 class Article(BaseModel):
     id: str
     date: str
@@ -32,59 +22,48 @@ class Article(BaseModel):
     links: list[Link]
     tags: list[Tag]
     sourceLabels: list[str] = []
-
-
 class Atlas(BaseModel):
     month: str
     files: list[str]
-    taxonomy: dict[str, list[str]]
+    taxonomy: dict[str,list[str]]
     articles: list[Article]
 
-
-def create_router(data_path: Path | None = None) -> APIRouter:
-    """Include this router in a host FastAPI app; apply host auth dependencies there."""
-    path = Path(data_path or os.environ.get(
-        "NEWS_ATLAS_DATA", APP_ROOT / "src/generated/atlas.json"
-    )).resolve()
-    router = APIRouter(prefix="/api/news-explorer", tags=["News Explorer"])
-
-    def read_atlas() -> Atlas:
-        # The indexer atomically replaces this file. Read on request so successful
-        # reindexing is visible without restarting the API process.
+def create_router(data_dir: Path | None = None) -> APIRouter:
+    root = Path(data_dir) if data_dir else storage.data_root()
+    router = APIRouter(prefix='/api/news-explorer', tags=['News Explorer'])
+    def run(operation, *args):
         try:
-            return Atlas.model_validate_json(path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeError, ValidationError, json.JSONDecodeError):
-            logger.exception("News Explorer index is unavailable")
-            raise HTTPException(
-                status_code=503,
-                detail="뉴스 인덱스를 읽을 수 없습니다. 서버에서 npm run index를 실행해 주세요.",
-            ) from None
+            return operation(root, *args)
+        except Exception:
+            logger.exception('News Explorer storage error')
+            raise HTTPException(503, '뉴스 저장소를 읽을 수 없습니다. DB 인덱싱 상태를 확인해 주세요.') from None
 
-    @router.get("/atlas", response_model=Atlas)
-    def atlas(response: Response) -> Atlas:
-        response.headers["Cache-Control"] = "no-store"
-        return read_atlas()
+    @router.get('/atlas', response_model=Atlas)
+    def atlas(response: Response):
+        data, manifest = run(storage.read_atlas)
+        response.headers['Cache-Control']='no-store'
+        response.headers['X-Dataset-Version']=manifest['version']
+        return data
 
-    @router.get("/health")
-    def health() -> dict:
-        data = read_atlas()
-        return {"status": "ok", "month": data.month, "articles": len(data.articles)}
+    @router.get('/health')
+    def health():
+        data, manifest = run(storage.read_atlas)
+        return {'status':'ok','month':data['month'],'articles':len(data['articles']),'version':manifest['version'],'storage':['sqlite','duckdb','chroma']}
+
+    @router.get('/analytics')
+    def analytics():
+        return run(storage.analytics)
+
+    @router.get('/search')
+    def search(q: str = Query(min_length=1,max_length=500), months: list[str] | None = Query(default=None), limit: int = Query(default=10,ge=1,le=50)):
+        if not q.strip():raise HTTPException(422,'검색어를 입력해 주세요.')
+        return run(storage.search,q,months,limit)
 
     return router
 
+def create_app(data_dir: Path | None = None):
+    app=FastAPI(title='News Explorer API',version='2.0.0')
+    app.include_router(create_router(data_dir))
+    return app
 
-def create_app(data_path: Path | None = None, dist_path: Path | None = None) -> FastAPI:
-    application = FastAPI(title="News Explorer API", version="1.0.0")
-    application.include_router(create_router(data_path))
-    dist = Path(dist_path or APP_ROOT / "dist")
-    if (dist / "index.html").is_file():
-        application.mount("/news-explorer", StaticFiles(directory=dist, html=True), name="explorer")
-
-        @application.get("/", include_in_schema=False)
-        def home():
-            return RedirectResponse("/news-explorer/")
-
-    return application
-
-
-app = create_app()
+app=create_app()

@@ -1,0 +1,13 @@
+import {build} from 'esbuild';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+const root=fileURLToPath(new URL('../',import.meta.url));
+const result=await build({absWorkingDir:root,entryPoints:['src/main.jsx'],bundle:true,minify:true,jsx:'automatic',format:'esm',outdir:'dist/assets',entryNames:'[name]-[hash]',metafile:true,define:{'process.env.NODE_ENV':'"production"'}});
+const entry=Object.entries(result.metafile.outputs).find(([,v])=>v.entryPoint);
+const css=entry[1].cssBundle;
+const relative=p=>'./'+path.relative(path.join(root,'dist'),path.resolve(root,p)).split(path.sep).join('/');
+let html=await fs.readFile(path.join(root,'index.html'),'utf8');
+html=html.replace('<!-- assets -->',`<link rel="stylesheet" href="${relative(css)}"><script type="module" src="${relative(entry[0])}"></script>`);
+await fs.writeFile(path.join(root,'dist/index.html'),html);
+console.log('Built React frontend with esbuild. Serve with npm start.');

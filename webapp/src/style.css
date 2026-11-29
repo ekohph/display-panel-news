@@ -74,6 +74,14 @@ main.atlas-main{display:flex;flex-direction:column;height:100dvh;min-height:520p
 .atlas-content #graph{position:absolute;inset:0}
 .atlas-content footer{flex:none;padding:6px 24px;font-size:11px}
 .zoom{bottom:8px;right:12px}
+.hemisphere-map .node text{font-size:12px;stroke-width:4px;pointer-events:none}
+.hemisphere-map .map-label.suppressed{visibility:hidden}
+.hemisphere-map .node:hover .map-label,.hemisphere-map .node:focus-visible .map-label,.hemisphere-map .node.selected .map-label{visibility:visible;font-weight:700}
+.hemisphere-map .edge{stroke-opacity:.1;stroke-width:.7px}
+.hemisphere-map .edge.highlight{stroke-opacity:.65;stroke-width:1.5px}
+.hemisphere-map #graph{cursor:grab;user-select:none}
+.hemisphere-map #graph.rotating,.hemisphere-map #graph.rotating *{cursor:grabbing}
+.search-help{font-size:11px;color:#75847c;margin-left:12px}
 @media(max-width:760px){
   .atlas-main>.explorer-filters{padding:8px 12px 5px}
   .explorer-search-row{gap:5px}

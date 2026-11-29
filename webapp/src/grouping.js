@@ -113,6 +113,20 @@ const company = [
   ['UBI Research','UBI Research|UBI리서치','시장조사기관'],
 ];
 
+export function articleQueryMatcher(query) {
+  // Whitespace/comma/+ means AND; quotes keep multiword names together.
+  const terms=[...query.matchAll(/"([^"]+)"|'([^']+)'|([^\s,+]+)/g)].map(m=>(m[1]||m[2]||m[3]).toLowerCase());
+  const dictionaries=[...company,...tech,['glass','glass|유리']];
+  const checks=terms.map(term=>{
+    const aliases=dictionaries.filter(([title,re])=>title.toLowerCase()===term||new RegExp(re,'i').test(term)).map(([,re])=>new RegExp(re,'i'));
+    return text=>text.toLowerCase().includes(term)||aliases.some(re=>re.test(text));
+  });
+  return article=>{
+    const text=[article.title,article.text,...(article.sourceLabels||[]),...(article.tags||[]).flatMap(t=>[t.cat,t.group])].join(' ');
+    return checks.every(check=>check(text));
+  };
+}
+
 export function entitiesFor(article,mode,{category='',group=''}={}) {
   const text=article.title+' '+article.text;
   if(mode==='company') {

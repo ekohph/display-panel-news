@@ -17,7 +17,8 @@ export function layout(articles, edges) {
   const xs=nodes.map(n=>n.x),ys=nodes.map(n=>n.y),minX=Math.min(...xs),minY=Math.min(...ys),dx=Math.max(...xs)-minX,dy=Math.max(...ys)-minY;
   return nodes.map(n=>({...n,x:dx?95+(n.x-minX)/dx*780:500,y:dy?130+(n.y-minY)/dy*550:410}));
 }
+import {articleQueryMatcher} from './grouping.js';
 export function filterArticles(articles,{query='',date='',months=null,category='',group=''}={}) {
-  const q=query.trim().toLowerCase();
-  return articles.filter(a=>(!q||(a.title+' '+a.text).toLowerCase().includes(q))&&(!date||a.date===date)&&(months===null||months.includes(a.date.slice(0,7)))&&(!category||(category==='기타·미분류'?!a.tags.length:a.tags.some(t=>t.cat===category&&(!group||t.group===group)))));
+  const matches=articleQueryMatcher(query);
+  return articles.filter(a=>matches(a)&&(!date||a.date===date)&&(months===null||months.includes(a.date.slice(0,7)))&&(!category||(category==='기타·미분류'?!a.tags.length:a.tags.some(t=>t.cat===category&&(!group||t.group===group)))));
 }

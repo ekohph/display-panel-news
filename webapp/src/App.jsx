@@ -1,9 +1,13 @@
+import {readAtlasResponse} from './api.js';
 import {useMemo,useRef,useState,useEffect,useLayoutEffect} from 'react';
-import {colors,primary,layout,filterArticles} from './graph.js';
+import {colors,primary,filterArticles} from './graph.js';
 import {groupArticles} from './grouping.js';
+import {sphereLayout,projectHemisphere,hemisphereLabels} from './hemisphere.js';
 
 function Graph({nodes,edges,selected,onSelect,onArticle,onShowAll,onEdge,hidden,resetKey}) {
   const [zoom,setZoom]=useState(1),[pan,setPan]=useState({x:0,y:0});
+  const [rotation,setRotation]=useState({yaw:0,pitch:0}),[dragging,setDragging]=useState(false);
+  const suppressClick=useRef(false);
   const [motion,setMotion]=useState(()=>{
     let saved;try{saved=localStorage.getItem('panel-atlas-motion')}catch{}
     return saved?saved==='on':!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -20,6 +24,8 @@ function Graph({nodes,edges,selected,onSelect,onArticle,onShowAll,onEdge,hidden,
     observer.observe(mapRef.current);return()=>observer.disconnect();
   },[]);
   const centerX=size.width/2,centerY=size.height/2;
+  const projected=useMemo(()=>projectHemisphere(nodes,size.width,size.height,rotation),[nodes,size,rotation]);
+  const labels=useMemo(()=>hemisphereLabels(projected,size.width,size.height,selected),[projected,size,selected]);
   const frame=useRef(null);
   const settle=()=>{cancelAnimationFrame(frame.current);setProgress(1)};
   useEffect(()=>{
@@ -43,17 +49,17 @@ function Graph({nodes,edges,selected,onSelect,onArticle,onShowAll,onEdge,hidden,
     }
     return()=>{cancelAnimationFrame(frame.current);preference.removeEventListener('change',onPreference)};
   },[nodes,motion]);
-  useEffect(()=>{setZoom(1);setPan({x:0,y:0});setPopupId(null)},[resetKey,nodes]);
+  useEffect(()=>{setZoom(1);setPan({x:0,y:0});setRotation({yaw:0,pitch:0});setPopupId(null)},[resetKey,nodes]);
   useEffect(()=>{setPopupId(null)},[hidden,nodes]);
   const svg=useRef(null),drag=useRef(null);
   // Animate the coordinates themselves so every edge stays attached to its dots.
-  const animatedNodes=nodes.map(n=>{
+  const animatedNodes=projected.map(n=>{
     const seed=[...n.id].reduce((sum,char)=>sum+char.charCodeAt(0),0);
     const delay=(seed%7)*.018;
     const t=Math.max(0,Math.min(1,(progress-delay)/(1-delay)));
     const u=t-1,ease=1+2.1*u*u*u+1.1*u*u;
-    const targetX=40+(n.x-95)/780*Math.max(1,size.width-210);
-    const targetY=38+(n.y-130)/550*Math.max(1,size.height-76);
+    const targetX=n.x;
+    const targetY=n.y;
     const startX=centerX+(targetX-centerX)*.12,startY=centerY+(targetY-centerY)*.12;
     return {...n,x:startX+(targetX-startX)*ease,y:startY+(targetY-startY)*ease};
   });
@@ -73,7 +79,7 @@ function Graph({nodes,edges,selected,onSelect,onArticle,onShowAll,onEdge,hidden,
     };
     place();const observer=new ResizeObserver(place);observer.observe(mapRef.current);observer.observe(cardRef.current);
     return()=>observer.disconnect();
-  },[popupId,selected,hidden,zoom,pan,progress,nodes,size]);
+  },[popupId,selected,hidden,zoom,pan,progress,nodes,size,rotation]);
   useEffect(()=>{
     if(!popupId)return;
     closeRef.current?.focus({preventScroll:true});
@@ -90,16 +96,27 @@ function Graph({nodes,edges,selected,onSelect,onArticle,onShowAll,onEdge,hidden,
     el.addEventListener('wheel',wheel,{passive:false});
     return()=>el.removeEventListener('wheel',wheel);
   },[]);
-  return <div id="map" ref={mapRef} hidden={hidden} data-layout-progress={progress.toFixed(3)} data-reduced-motion={window.matchMedia('(prefers-reduced-motion: reduce)').matches} onPointerDownCapture={settle} onFocusCapture={settle}>
-    <svg ref={svg} id="graph" viewBox={`0 0 ${size.width} ${size.height}`} role="group" aria-label="기술 관련 뉴스 연결 지도"
-      onPointerDown={e=>{if(e.target.closest('.node,.edge-control'))return;const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.current.getScreenCTM().inverse());drag.current={...p.toJSON(),px:pan.x,py:pan.y};e.currentTarget.setPointerCapture(e.pointerId)}}
-      onPointerMove={e=>{if(!drag.current)return;const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.current.getScreenCTM().inverse());setPan({x:drag.current.px+p.x-drag.current.x,y:drag.current.py+p.y-drag.current.y})}}
-      onPointerUp={()=>drag.current=null} onPointerCancel={()=>drag.current=null}>
+  return <div id="map" className="hemisphere-map" ref={mapRef} hidden={hidden} data-layout="sphere" data-layout-progress={progress.toFixed(3)} data-reduced-motion={window.matchMedia('(prefers-reduced-motion: reduce)').matches} onPointerDownCapture={settle} onFocusCapture={settle}>
+    <svg ref={svg} id="graph" className={dragging?'rotating':''} viewBox={`0 0 ${size.width} ${size.height}`} role="group" aria-label="기술 관련 뉴스 연결 지도" data-yaw={rotation.yaw.toFixed(3)} data-pitch={rotation.pitch.toFixed(3)}
+      onPointerDown={e=>{if(!e.isPrimary||e.button!==0)return;suppressClick.current=false;drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,...rotation}}}
+      onPointerMove={e=>{
+        const start=drag.current;if(!start||e.pointerId!==start.id)return;
+        const dx=e.clientX-start.x,dy=e.clientY-start.y;
+        if(!suppressClick.current&&Math.hypot(dx,dy)<5)return;
+        suppressClick.current=true;setDragging(true);setPopupId(null);
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setRotation({yaw:start.yaw+dx*.006,pitch:start.pitch-dy*.006});
+      }}
+      onPointerUp={e=>{if(drag.current?.id!==e.pointerId)return;drag.current=null;setDragging(false);if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId)}}
+      onPointerCancel={()=>{drag.current=null;setDragging(false)}} onLostPointerCapture={()=>{drag.current=null;setDragging(false)}}
+      onClickCapture={e=>{if(suppressClick.current&&e.detail!==0){e.preventDefault();e.stopPropagation();suppressClick.current=false}}}>
       <defs>{Object.values(colors).map(color=><radialGradient key={color} id={`node-glow-${color.slice(1)}`}><stop offset="0%" stopColor={color} stopOpacity=".98"/><stop offset="22%" stopColor={color} stopOpacity=".82"/><stop offset="48%" stopColor={color} stopOpacity=".4"/><stop offset="75%" stopColor={color} stopOpacity=".1"/><stop offset="100%" stopColor={color} stopOpacity="0"/></radialGradient>)}</defs>
+      <defs><radialGradient id="hemisphere-light" cx="44%" cy="36%" r="65%"><stop offset="0" stopColor="#ffffff" stopOpacity=".8"/><stop offset=".7" stopColor="#dcece6" stopOpacity=".2"/><stop offset="1" stopColor="#b7d4c8" stopOpacity="0"/></radialGradient></defs>
       <g transform={`translate(${centerX*(1-zoom)+pan.x},${centerY*(1-zoom)+pan.y}) scale(${zoom})`}>
+        <ellipse cx={centerX} cy={centerY} rx={Math.max(20,centerX-24)} ry={Math.max(20,centerY-16)} fill="url(#hemisphere-light)" pointerEvents="none"/>
         {edges.map(e=><g key={e.a+e.b} className="edge-control" role="button" tabIndex={0} aria-label={`${byId.get(e.a).title} · ${byId.get(e.b).title} 연결 이유 · ${e.count}건`} onClick={()=>{dismiss();onEdge(e)}} onKeyDown={event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();dismiss();onEdge(e)}}}><title>같은 기사 {e.count}건에 함께 등장합니다. 클릭하면 근거 기사를 봅니다.</title><line className={`edge ${e.a===selected||e.b===selected?'highlight':''}`} x1={byId.get(e.a).x} y1={byId.get(e.a).y} x2={byId.get(e.b).x} y2={byId.get(e.b).y} strokeWidth={1+Math.min(4,e.count)*.6}/><line x1={byId.get(e.a).x} y1={byId.get(e.a).y} x2={byId.get(e.b).x} y2={byId.get(e.b).y} stroke="transparent" strokeWidth="14"/></g>)}
         {animatedNodes.map(n=><g key={n.id} className={`node ${n.id===selected?'selected':''} ${progress===1&&selected&&!neighbors.has(n.id)&&n.id!==selected?'dim':''}`} transform={`translate(${n.x},${n.y})`} role="button" tabIndex={0} aria-label={n.title} aria-pressed={n.id===selected} aria-haspopup="dialog" aria-expanded={popup?.id===n.id} onClick={e=>selectNode(n,e)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectNode(n,e)}}}>
-          <title>{n.title} · {n.count}건</title><circle className="node-glow" r={20+Math.sqrt(n.count)*3+(n.id===selected?5:0)} fill={`url(#node-glow-${colors[primary(n)].slice(1)})`}/><text x={23+Math.sqrt(n.count)*3} y="5">{n.title} · {n.count}건</text>
+          <title>{n.title} · {n.count}건</title><circle className="node-glow" r={n.radius} style={{opacity:.25+.75*n.depth}} fill={`url(#node-glow-${colors[primary(n)].slice(1)})`}/><text className={labels.has(n.id)?'map-label':'map-label suppressed'} x={(labels.get(n.id)|| (n.x>centerX?-1:1))*(n.radius+3)} textAnchor={(labels.get(n.id)|| (n.x>centerX?-1:1))===1?'start':'end'} y="5">{n.title} · {n.count}건</text>
         </g>)}
       </g>
     </svg>
@@ -110,7 +127,7 @@ function Graph({nodes,edges,selected,onSelect,onArticle,onShowAll,onEdge,hidden,
       <div className="popover-stories">{popup.articles.slice(0,3).map(article=><button key={article.id} onClick={()=>{dismiss();onArticle(article.id)}}><small>{article.date}</small>{article.title}</button>)}</div>
       <div className="popover-actions"><button onClick={()=>{dismiss();onShowAll()}}>전체 기사 보기 · {popup.count}건</button></div>
     </section>}
-    <div className="zoom"><button aria-label="확대" onClick={()=>scale(1.2)}>＋</button><button aria-label="축소" onClick={()=>scale(1/1.2)}>−</button><button onClick={()=>{setZoom(1);setPan({x:0,y:0})}}>전체 보기</button></div>
+    <div className="zoom"><button aria-label="확대" onClick={()=>scale(1.2)}>＋</button><button aria-label="축소" onClick={()=>scale(1/1.2)}>−</button><button onClick={()=>{setZoom(1);setPan({x:0,y:0});setRotation({yaw:0,pitch:0})}}>전체 보기</button></div>
   </div>;
 }
 
@@ -142,8 +159,9 @@ function Filters({data,filters,setFilters,onReset}) {
     </nav>}
     <div className="explorer-search-row">
       <div className="search-field">
-      <label className="search"><span aria-hidden="true">⌕</span><input aria-label="기사 검색" type="search" placeholder="기술 키워드, 회사명 검색" value={filters.query} onChange={e=>setFilters({...filters,query:e.target.value})}/></label>
+      <label className="search"><span aria-hidden="true">⌕</span><input aria-label="기사 검색" aria-describedby="search-help" type="search" placeholder="기술 키워드, 회사명 검색" value={filters.query} onChange={e=>setFilters({...filters,query:e.target.value})}/></label>
       <button className="clear-all" title="검색·기술 분류·기간과 선택을 초기화하고 지도를 기본 위치로 되돌립니다" onClick={onReset}><span aria-hidden="true">×</span> Clear All</button>
+      <small id="search-help" className="search-help">예: BOE glass · 공백으로 구분하면 모두 포함</small>
       </div>
       <div className="date-control"><span id="month-label">브리핑 날짜</span><details className="month-picker" ref={monthMenu}>
         <summary aria-labelledby="month-label month-selection"><span id="month-selection">{filters.months===null?'전체 날짜':selectedMonths.length===0?'선택한 달 없음':selectedMonths.length===1?selectedMonths[0]:selectedMonths.length+'개월 선택'}</span><span aria-hidden="true">⌄</span></summary>
@@ -173,7 +191,7 @@ function Explorer({data}) {
   const [connection,setConnection]=useState(null);
   const visible=useMemo(()=>filterArticles(data.articles,filters),[filters]);
   const grouped=useMemo(()=>groupArticles(visible,mode,filters),[visible,mode,filters]);
-  const arranged=useMemo(()=>layout(grouped.nodes,grouped.edges),[grouped]);
+  const arranged=useMemo(()=>sphereLayout(grouped.nodes,grouped.edges),[grouped]);
   const active=grouped.nodes.find(n=>n.id===selected);
   const edge=connection&&grouped.edges.find(e=>e.a===connection.a&&e.b===connection.b);
   const labels=edge?[edge.a,edge.b].map(id=>grouped.nodes.find(n=>n.id===id).title):[];
@@ -189,7 +207,7 @@ function Explorer({data}) {
       <div className="toolbar"><div><strong>{grouped.nodes.length}개 {mode==='technology'?'키워드':'조직 묶음'}</strong><span id="edgeCount">{visible.length} / {data.articles.length}개 기사</span><p className="map-instruction">점을 선택하면 관련 기사들을 볼 수 있습니다.</p></div><div className="switch" aria-label="탐색 기준"><button aria-pressed={mode==='technology'} onClick={()=>changeMode('technology')}>기술 키워드</button><button aria-pressed={mode==='company'} onClick={()=>changeMode('company')}>조직</button></div></div>
       <Graph resetKey={resetKey} hidden={!visible.length} nodes={arranged} edges={grouped.edges} selected={active?.id} onSelect={selectGroup} onArticle={openArticle} onShowAll={showArticles} onEdge={edge=>{setConnection({a:edge.a,b:edge.b});setSelected(null);setSelectedArticle(null);showArticles()}}/>
       {!visible.length&&<div id="empty">조건에 맞는 기사가 없습니다.<br/><button onClick={reset}>필터 초기화</button></div>}
-      <footer><span>선 클릭: 연결 이유와 근거 기사 · 점 크기: 기사 수</span><span>복수 키워드·조직 허용 · 전체 기사는 중복 제외</span></footer>
+      <footer><span>드래그: 회전 · 선 클릭: 연결 근거 · 점 크기: 기사 수·깊이</span><span>복수 키워드·조직 허용 · 전체 기사는 중복 제외</span></footer>
     </section>{readingNode&&<ArticlePanel node={readingNode} selectedArticle={selectedArticle} onSelect={setSelectedArticle}/>}</div></main>
   </>
 }
@@ -201,11 +219,9 @@ export default function App() {
     setError('');setData(null);
     const timer=setTimeout(()=>controller.abort(),15000);
     let active=true;
-    fetch(import.meta.env.VITE_ATLAS_API_URL||'/api/news-explorer/atlas',{signal:controller.signal,cache:'no-store'})
-      .then(async response=>{
-        if(!response.ok)throw new Error(response.status===503?'뉴스 데이터를 준비 중입니다. 잠시 후 다시 시도해 주세요.':'뉴스 데이터를 불러오지 못했습니다.');
-        const next=await response.json();
-        if(!Array.isArray(next.articles)||!next.taxonomy||!Array.isArray(next.files))throw new Error('뉴스 데이터 형식을 확인해 주세요.');
+    fetch('/api/news-explorer/atlas',{signal:controller.signal,cache:'no-store'})
+      .then(readAtlasResponse)
+      .then(next=>{
         if(active)setData(next);
       })
       .catch(err=>{if(active)setError(err.name==='AbortError'?'응답이 지연되고 있습니다. 다시 시도해 주세요.':err.message)})
