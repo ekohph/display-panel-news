@@ -1,6 +1,4 @@
 {
   "month": "2026-11",
-  "sourceDirectory": "../summaries",
-  "repositoryUrl": "https://github.com/ekohph/display-panel-news",
-  "sourceRef": "main"
+  "sourceDirectory": "../summaries"
 }

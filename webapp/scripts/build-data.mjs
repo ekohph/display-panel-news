@@ -25,8 +25,12 @@ for(const file of files) {
  for(let i=0;i<headings.length;i++) {
   const h=headings[i]; const body=raw.slice(h.index+h[0].length,headings[i+1]?.index??raw.length).split('\n---')[0].split('\n카테고리:')[0].trim();
   if(h[1]==='##' && (headings[i+1]?.[1]==='###'||/핵심 요약|논문 해석/.test(h[2])))continue;
-  const links=[...body.matchAll(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g)].map(m=>({label:m[1],url:m[2]}));
-  if(!links.length)continue;
+  const originalLinks=[...body.matchAll(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g)].map(m=>({label:m[1],url:m[2]}));
+  if(!originalLinks.length)continue;
+  const links=originalLinks.filter(link=>{
+    const url=new URL(link.url);
+    return !(/^(www\.)?github\.com$/i.test(url.hostname)&&/^\/ekohph(?:\/|$)/i.test(decodeURIComponent(url.pathname)));
+  });
   const text=body.replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/\*\*|`/g,'').replace(/^\s*- /gm,'').replace(/^.*(?:원문:|출처:|교차 확인:|보조 자료:).*$/gm,'').replace(/\n{3,}/g,'\n\n').trim();
   let title=h[2];
   if(date==='2026-11-22' && title==='패널 가격')title='TrendForce: 11월 하반기 LCD 패널 가격 보합';
@@ -35,9 +39,8 @@ for(const file of files) {
   const match=(re,s)=>new RegExp(re.split('|').map(term=>/^[A-Za-z-]+$/.test(term)?'(?<![A-Za-z])'+term+'(?![A-Za-z])':term).join('|'),'i').test(s);
   for(const [cat,groups] of Object.entries(taxonomy))for(const [group,re] of Object.entries(groups))if(match(re,search))tags.push({cat,group});
   tags.sort((a,b)=>Number(match(taxonomy[b.cat][b.group],title))-Number(match(taxonomy[a.cat][a.group],title)));
-  const id=date+'-'+createHash('sha256').update(title+'\n'+links[0].url).digest('hex').slice(0,12);
-  const sourceUrl=config.repositoryUrl+'/blob/'+config.sourceRef+'/summaries/'+file.split(path.sep).map(encodeURIComponent).join('/');
-  articles.push({id,date,title,text,links,tags,source:sourceUrl});
+  const id=date+'-'+createHash('sha256').update(title+'\n'+originalLinks[0].url).digest('hex').slice(0,12);
+  articles.push({id,date,title,text,links,tags});
  }
 }
 // TF-IDF word features; taxonomy overlap is explicit and inspectable, not an embedding.

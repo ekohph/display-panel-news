@@ -90,7 +90,7 @@ function Graph({nodes,edges,selected,onSelect,hidden,resetKey}) {
       <div className="meta">브리핑 {popup.date}</div>
       <div className="chips">{popup.tags.slice(0,2).map(t=><span className="chip" key={t.cat+t.group}>{t.cat} / {t.group}</span>)}</div>
       <p className="popover-summary">{popup.text.replace(/\*/g,'').slice(0,170)}{popup.text.length>170?'…':''}</p>
-      <div className="popover-actions"><button onClick={()=>{dismiss();const detail=document.getElementById('article-detail');detail?.focus({preventScroll:true});detail?.scrollIntoView({block:'nearest',behavior:'auto'})}}>상세 보기</button><a href={popup.links[0]?.url||popup.source} target="_blank" rel="noopener noreferrer">원문 보기</a></div>
+      <div className="popover-actions"><button onClick={()=>{dismiss();const detail=document.getElementById('article-detail');detail?.focus({preventScroll:true});detail?.scrollIntoView({block:'nearest',behavior:'auto'})}}>상세 보기</button>{popup.links[0]&&<a href={popup.links[0].url} target="_blank" rel="noopener noreferrer">원문 보기</a>}</div>
     </section>}
     <div className="map-caption"><span className="live-mark"/> 가까운 기술, 이어지는 뉴스<p>점을 선택하면 기사와 연결 이유를 볼 수 있습니다.</p></div>
     <div className="zoom"><button aria-label="확대" onClick={()=>scale(1.2)}>＋</button><button aria-label="축소" onClick={()=>scale(1/1.2)}>−</button><button onClick={()=>{setZoom(1);setPan({x:0,y:0})}}>전체 보기</button></div>
@@ -121,7 +121,7 @@ function Detail({article,edges,byId,onSelect}) {
   return <aside id="article-detail" tabIndex={-1} className="detail" ref={ref} aria-live="polite">{!article?<><div className="eyebrow">ARTICLE DETAIL</div><h2>탐색할 기사를 찾아보세요.</h2><p>검색어나 필터를 변경하면 기사가 표시됩니다.</p></>:<>
     <div className="eyebrow">SELECTED STORY</div><h2>{article.title}</h2><div className="meta">브리핑 {article.date} · {primary(article)}</div>
     <div className="chips">{article.tags.length?article.tags.map(t=><span className="chip" key={t.cat+t.group}>{t.cat} / {t.group}</span>):<span className="chip">기타·미분류</span>}</div>
-    <div className="article-text">{article.text}</div><div className="source-links">{article.links.map((l,i)=><a key={l.url+i} href={l.url} target="_blank" rel="noopener noreferrer">{l.label} · 원문 보기</a>)}<a href={article.source} target="_blank" rel="noopener noreferrer">GitHub 브리핑 보기</a></div>
+    <div className="article-text">{article.text}</div><div className="source-links">{article.links.map((l,i)=><a key={l.url+i} href={l.url} target="_blank" rel="noopener noreferrer">{l.label} · 원문 보기</a>)}</div>
     <h3 className="related-title">연결된 기사 <span className="meta">{related.length}</span></h3>{related.length?related.map(e=>{const b=byId.get(e.a===article.id?e.b:e.a);return <button className="related" key={b.id} onClick={()=>onSelect(b.id)}>{b.title}<small>{e.shared.length?'공통 분류: '+e.shared.slice(0,3).join(' · '):'본문 표현의 유사성'}<br/>관련도 점수 {e.score.toFixed(2)} · 확률 아님</small></button>}):<p className="meta">현재 필터에서 기준을 넘는 연결이 없습니다.</p>}
   </>}</aside>
 }

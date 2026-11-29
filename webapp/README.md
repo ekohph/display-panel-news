@@ -45,7 +45,7 @@ npm run preview
 - `src/graph.js`: 그래프 배치, 기사 필터
 - `src/style.css`: 기존 사이트의 반응형 스타일
 - `scripts/build-data.mjs`: Markdown 파싱, 기술 분류, TF-IDF, 연결 생성
-- `atlas.config.json`: 대상 월, 원본 경로, GitHub 링크 설정
+- `atlas.config.json`: 대상 월, 원본 경로 설정
 - `test/index.test.mjs`: 실제 11월 자료 및 추가·수정·삭제 회귀 검증
 
 ## 데이터 해석과 한계
@@ -54,4 +54,4 @@ npm run preview
 
 연결 점수는 TF-IDF cosine 65% + 하위 그룹 Jaccard 35%입니다. 기사별 상위 3개 후보 중 0.12를 넘는 연결의 합집합을 사용하므로 한 노드의 연결 수는 3개를 넘을 수 있습니다. 임베딩 의미 거리나 확률이 아닙니다. 현재 전체 재계산과 브라우저 배치는 O(N²)이므로 큰 아카이브에서는 임베딩 캐시·근접 이웃 인덱스·서버에서 계산한 좌표로 확장해야 합니다.
 
-모든 원문 링크와 GitHub 브리핑 링크를 보존하며 원본 Markdown은 수정하지 않습니다. 인덱스와 빌드 파일은 생성물이므로 커밋하지 않습니다.
+기사 원문 링크를 제공하며 GitHub 브리핑 링크는 웹앱에 표시하지 않습니다. `github.com/ekohph` 계정 링크는 인덱싱 시 제외합니다. 원본 Markdown은 수정하지 않으며 인덱스와 빌드 파일은 생성물이므로 커밋하지 않습니다.
